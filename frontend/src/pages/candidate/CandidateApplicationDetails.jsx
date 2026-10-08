@@ -1,0 +1,285 @@
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { applicationService } from '../../services/applicationService';
+import { jobService } from '../../services/jobService';
+import { notificationService } from '../../services/notificationService';
+import { useAuth } from '../../context/AuthContext';
+import { Briefcase, Calendar, FileText, ArrowLeft, Clock, ChevronRight, Building, MapPin, MessageSquare, Info } from 'lucide-react';
+import Modal from '../../components/Modal';
+
+export default function CandidateApplicationDetails() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  
+  const [app, setApp] = useState(null);
+  const [job, setJob] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [withdrawModal, setWithdrawModal] = useState(false);
+
+  useEffect(() => {
+    fetchData();
+  }, [id]);
+
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const application = await applicationService.getApplicationDetails(id);
+      setApp(application);
+      
+      const jobData = await jobService.getJobById(application.jobId);
+      setJob(jobData);
+    } catch (e) {
+      console.error(e);
+    }
+    setLoading(false);
+  };
+
+  const handleWithdraw = async (e) => {
+    e.preventDefault();
+    try {
+      await applicationService.withdrawApplication(id);
+      await notificationService.createNotification(
+        user.id,
+        'APPLICATION_STATUS_CHANGED',
+        'Application Withdrawn',
+        `You have withdrawn your application for ${job.title}`,
+        { relatedEntityId: id }
+      );
+      setWithdrawModal(false);
+      fetchData();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+
+  const getStatusColor = (status) => {
+    switch(status) {
+      case 'SUBMITTED': return { bg: 'var(--color-info-bg)', color: 'var(--color-info)' };
+      case 'SHORTLISTED': return { bg: 'var(--color-indigo-bg)', color: 'var(--color-indigo)' };
+      case 'INTERVIEW': return { bg: 'var(--color-warning-bg)', color: 'var(--color-warning)' };
+      case 'HIRED': return { bg: 'var(--color-success-bg)', color: 'var(--color-success)' };
+      case 'REJECTED': return { bg: 'var(--color-error-bg)', color: 'var(--color-error)' };
+      case 'WITHDRAWN': return { bg: 'var(--color-bg)', color: 'var(--color-text-muted)' };
+      default: return { bg: 'var(--color-primary-soft)', color: 'var(--color-text-secondary)' };
+    }
+  };
+
+  const formatStatus = (status) => {
+    return status.replace('_', ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  };
+
+  if (loading) return <div className="dashboard-page" style={{ padding: '24px 32px', color: 'var(--color-text-muted)' }}>Loading details...</div>;
+  if (!app) return <div className="dashboard-page" style={{ padding: '24px 32px' }}>Application not found</div>;
+
+  const statusColors = getStatusColor(app.status);
+
+  return (
+    <div className="dashboard-page" style={{ width: '100%', maxWidth: '100%' }}>
+      
+      {/* Top Banner Shell */}
+      <section style={{ width: '100%', backgroundColor: 'transparent', padding: '24px 32px 16px', display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
+        
+        {/* Breadcrumb */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <Link to="/candidate" style={{ color: 'inherit', textDecoration: 'none' }}>Candidate Space</Link> 
+            <ChevronRight size={12} /> 
+            <Link to="/candidate/applications" style={{ color: 'inherit', textDecoration: 'none' }}>My Applications</Link> 
+            <ChevronRight size={12} /> 
+            Application Detail
+          </span>
+        </div>
+
+        {/* Top Application Summary */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '24px' }}>
+          <div style={{ display: 'flex', gap: '20px', alignItems: 'flex-start' }}>
+            <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '24px', boxShadow: 'var(--shadow-sm)' }}>
+              {(job?.company || 'C').charAt(0).toUpperCase()}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <h1 style={{ fontSize: '24px', fontWeight: 600, margin: 0, color: 'var(--color-text)' }}>
+                {job?.title}
+              </h1>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginTop: '2px' }}>
+                <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 500 }}>
+                  <Building size={14} /> {job?.company}
+                </span>
+                <span style={{ fontSize: '13px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <MapPin size={14} /> {job?.location || 'Remote'}
+                </span>
+                <span style={{ fontSize: '13px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Calendar size={14} /> Applied: {new Date(app.appliedAt).toLocaleDateString()}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+             <span className="badge" style={{ backgroundColor: statusColors.bg, color: statusColors.color, padding: '6px 16px', fontSize: '14px', fontWeight: 600 }}>
+               {formatStatus(app.status)}
+             </span>
+          </div>
+        </div>
+      </section>
+
+      <div style={{ width: '100%', padding: '16px 32px 48px', minWidth: 0 }}>
+        
+        {/* Two-Column Layout */}
+        <div className="app-detail-main-grid" style={{ minWidth: 0 }}>
+          
+          {/* LEFT: MAIN CONTENT */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
+            
+            {/* Application Progress */}
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '32px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '24px', margin: '0 0 24px 0', color: 'var(--color-text)' }}>Application Progress</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
+                {app.history?.map((h, i) => (
+                  <div key={i} style={{ display: 'flex', gap: '16px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '24px' }}>
+                      <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: i === 0 ? 'var(--color-accent-teal)' : 'var(--color-border)', marginTop: '4px', border: '2px solid var(--color-card-bg)', outline: `2px solid ${i === 0 ? 'var(--color-accent-soft)' : 'transparent'}` }} />
+                      {i !== app.history.length - 1 && <div style={{ width: '2px', flex: 1, backgroundColor: 'var(--color-border)', margin: '4px 0' }} />}
+                    </div>
+                    <div style={{ paddingBottom: '24px', flex: 1 }}>
+                      <p style={{ margin: '0 0 4px 0', fontWeight: 600, color: 'var(--color-text)', fontSize: '14px' }}>{formatStatus(h.status)}</p>
+                      <p style={{ margin: '0 0 6px 0', fontSize: '14px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>{h.description}</p>
+                      <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <Clock size={12}/> {new Date(h.timestamp).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Submitted Application */}
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '32px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>Submitted Content</h2>
+              
+              <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text-secondary)', margin: '0 0 12px 0' }}>Primary CV</h3>
+              <div style={{ padding: '16px', backgroundColor: 'var(--color-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-card-bg)', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow-sm)', flexShrink: 0 }}>
+                  <FileText size={20} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>{app.cvUrl || 'Candidate_Resume.pdf'}</span>
+                  <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Attached at submission</span>
+                </div>
+              </div>
+
+              {/* Mock Cover Letter section if we supported it */}
+            </div>
+
+            {/* Job Information Summary */}
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '32px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <h3 style={{ fontSize: '15px', fontWeight: 600, margin: 0, color: 'var(--color-text)' }}>{job?.title}</h3>
+                <span style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>{job?.company} • {job?.location || 'Remote'} • {job?.type || 'Full-time'}</span>
+              </div>
+              <Link to={`/candidate/jobs/${app.jobId}`} className="btn btn-secondary" style={{ textDecoration: 'none', fontSize: '13px', padding: '8px 16px' }}>
+                View Job
+              </Link>
+            </div>
+
+          </div>
+
+          {/* RIGHT: SUPPORTING COLUMN */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
+            
+            {/* Next Action Panel */}
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: 'var(--shadow-sm)' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>Status Update</h3>
+              
+              {app.status === 'INTERVIEW' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ padding: '12px', backgroundColor: 'var(--color-warning-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-warning)' }}>
+                    <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text)', fontWeight: 500 }}>Interview Scheduled</p>
+                    <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--color-text-secondary)' }}>Check your interviews tab for upcoming meeting details.</p>
+                  </div>
+                  <button onClick={() => navigate('/candidate/interviews')} className="btn btn-primary" style={{ width: '100%' }}>
+                    View Interviews
+                  </button>
+                </div>
+              ) : app.status === 'REJECTED' ? (
+                <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                  The employer has decided not to move forward with this application. Thank you for your interest.
+                </p>
+              ) : app.status === 'HIRED' ? (
+                <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                  Congratulations! You have been hired for this position.
+                </p>
+              ) : (
+                <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                  Your application is currently being processed. No action is required from your side at this moment.
+                </p>
+              )}
+            </div>
+
+            {/* Contact / Messages */}
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '12px', boxShadow: 'var(--shadow-sm)' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>Communication</h3>
+              <button onClick={() => navigate('/candidate/messages')} className="btn btn-secondary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                <MessageSquare size={16} /> Open Messages
+              </button>
+            </div>
+
+            {/* Application Metadata */}
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: 'var(--shadow-sm)' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>Details</h3>
+              
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>Application ID</span>
+                  <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text)' }}>#{app.id.substring(0, 8)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>Submitted</span>
+                  <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text)' }}>{new Date(app.appliedAt).toLocaleDateString()}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Withdraw Action */}
+            {['SUBMITTED', 'UNDER_REVIEW', 'SHORTLISTED'].includes(app.status) && (
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                <button 
+                  onClick={() => setWithdrawModal(true)} 
+                  className="btn-ghost" 
+                  style={{ color: 'var(--color-error)', fontSize: '13px', fontWeight: 500, padding: '8px 16px', border: 'none', background: 'transparent' }}
+                >
+                  Withdraw Application
+                </button>
+              </div>
+            )}
+
+          </div>
+
+        </div>
+      </div>
+
+      <Modal isOpen={withdrawModal} onClose={() => setWithdrawModal(false)} title="Withdraw Application">
+        <form onSubmit={handleWithdraw}>
+          <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: 'var(--color-text)', lineHeight: 1.5 }}>
+            Are you sure you want to withdraw this application? This action cannot be undone, and you may not be able to reapply for this position.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+            <button type="button" onClick={() => setWithdrawModal(false)} className="btn btn-ghost">Cancel</button>
+            <button type="submit" className="btn btn-primary" style={{ backgroundColor: 'var(--color-error)', color: '#fff' }}>Withdraw Application</button>
+          </div>
+        </form>
+      </Modal>
+
+      <style>{`
+        .app-detail-main-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 2fr) minmax(280px, 0.9fr);
+          gap: 24px;
+        }
+        @media (max-width: 1024px) {
+          .app-detail-main-grid { grid-template-columns: 1fr; }
+        }
+      `}</style>
+    </div>
+  );
+}

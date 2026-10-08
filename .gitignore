@@ -1,0 +1,93 @@
+Logs
+
+logs
+.log
+npm-debug.log
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+Diagnostic reports (https://nodejs.org/api/report.html)
+
+report.[0-9].[0-9].[0-9].[0-9].json
+
+Runtime data
+
+pids
+*.pid
+*.seed
+*.pid.lock
+
+Dependencies (Node & Vite)
+
+node_modules/
+jspm_packages/
+
+Build and Production Folders (Vite, React, Express)
+
+dist/
+dist-ssr/
+build/
+out/
+
+Testing (Express/React)
+
+coverage/
+.nyc_output/
+
+Uploads / Static assets generated at runtime (Express)
+
+uploads/
+public/uploads/
+
+Environment Variables
+
+Luôn bỏ qua các file .env để tránh lộ thông tin bảo mật (API keys, database URI...)
+
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env.dev
+.env.prod
+
+Caches
+
+.npm
+.eslintcache
+.stylelintcache
+.vite/
+
+Next.js / Nuxt.js (nếu bạn có mở rộng dự án sau này)
+
+.next/
+.nuxt/
+
+OS / System files
+
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+IDE / Editors
+
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.project
+.classpath
+.c9/
+*.launch
+*.sublime-workspace
+*.suo
+.ntvs
+*.njsproj
+*.sln
+*.sw?

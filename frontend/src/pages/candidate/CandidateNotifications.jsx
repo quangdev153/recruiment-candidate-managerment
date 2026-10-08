@@ -1,0 +1,83 @@
+import React, { useState, useEffect } from 'react';
+import { notificationService } from '../../services/notificationService';
+import { useAuth } from '../../context/AuthContext';
+import { Bell, Check, CheckCircle2 } from 'lucide-react';
+
+export default function CandidateNotifications() {
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+
+  useEffect(() => {
+    fetchNots();
+  }, []);
+
+  const fetchNots = async () => {
+    setLoading(true);
+    const data = await notificationService.getMyNotifications(user.id);
+    setNotifications(data);
+    setLoading(false);
+  };
+
+  const handleMarkAsRead = async (id) => {
+    await notificationService.markAsRead(id);
+    fetchNots();
+  };
+
+  const handleMarkAll = async () => {
+    await notificationService.markAllAsRead(user.id);
+    fetchNots();
+  };
+
+  return (
+    <div style={{ width: '100%', maxWidth: '800px', margin: '0 auto', padding: '24px 32px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+        <div>
+          <h1 style={{ fontSize: '24px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>Notifications</h1>
+          <p style={{ fontSize: '14px', color: 'var(--color-text-muted)', margin: '4px 0 0 0' }}>Stay updated on your applications and interviews.</p>
+        </div>
+        {notifications.some(n => !n.isRead) && (
+          <button onClick={handleMarkAll} className="btn btn-secondary">
+            <Check size={16} /> Mark all as read
+          </button>
+        )}
+      </div>
+
+      {loading ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {[1,2,3].map(i => (
+            <div key={i} style={{ height: '80px', backgroundColor: 'var(--color-border)', borderRadius: 'var(--radius-md)', animation: 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite' }} />
+          ))}
+        </div>
+      ) : notifications.length === 0 ? (
+        <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '48px 24px', borderRadius: 'var(--radius-lg)', textAlign: 'center', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
+          <Bell size={48} color="var(--color-border-hover)" style={{ marginBottom: '16px' }} />
+          <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--color-text)', margin: '0 0 8px 0' }}>You're all caught up!</h3>
+          <p style={{ color: 'var(--color-text-muted)', fontSize: '14px', margin: 0 }}>You don't have any new notifications.</p>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {notifications.map(n => (
+            <div key={n.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', padding: '20px', backgroundColor: n.isRead ? 'var(--color-card-bg)' : 'var(--color-primary-soft)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
+              <div style={{ display: 'flex', gap: '16px' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: '50%', backgroundColor: n.isRead ? 'var(--color-primary-soft)' : 'var(--color-accent-teal)', color: n.isRead ? 'var(--color-text-secondary)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Bell size={20} />
+                </div>
+                <div>
+                  <h4 style={{ margin: '0 0 6px 0', color: 'var(--color-text)', fontSize: '15px', fontWeight: n.isRead ? 500 : 600 }}>{n.title}</h4>
+                  <p style={{ margin: '0 0 8px 0', color: 'var(--color-text-secondary)', fontSize: '14px', lineHeight: 1.5 }}>{n.message}</p>
+                  <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>{new Date(n.createdAt).toLocaleString()}</span>
+                </div>
+              </div>
+              {!n.isRead && (
+                <button onClick={() => handleMarkAsRead(n.id)} className="btn btn-ghost btn-icon" style={{ color: 'var(--color-accent-teal)', alignSelf: 'flex-start' }} title="Mark as read">
+                  <CheckCircle2 size={20} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
