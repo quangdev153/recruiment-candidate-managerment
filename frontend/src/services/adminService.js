@@ -1,6 +1,7 @@
 import { jobService } from './jobService';
 import { applicationService } from './applicationService';
 import { recruiterService } from './recruiterService';
+import { mockUsers as baseMockUsers } from '../mocks/mockUsers';
 
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -8,12 +9,7 @@ export const adminService = {
   getUsers: async () => {
     await delay(300);
     const usersStr = localStorage.getItem('mockUsers');
-    // Using demo users if not set
-    let users = usersStr ? JSON.parse(usersStr) : [
-      { id: '1', email: 'candidate@example.com', role: 'CANDIDATE', status: 'ACTIVE', createdAt: new Date().toISOString() },
-      { id: '2', email: 'recruiter@example.com', role: 'RECRUITER', status: 'ACTIVE', createdAt: new Date().toISOString() },
-      { id: '3', email: 'admin@example.com', role: 'ADMIN', status: 'ACTIVE', createdAt: new Date().toISOString() }
-    ];
+    let users = usersStr ? JSON.parse(usersStr) : baseMockUsers;
     if (!usersStr) localStorage.setItem('mockUsers', JSON.stringify(users));
     return users;
   },
