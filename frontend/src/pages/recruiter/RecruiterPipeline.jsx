@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { recruiterService } from '../../services/recruiterService';
-import { jobService } from '../../services/jobService';
 import { useNavigate, Link } from 'react-router-dom';
 import { ChevronRight, Search, Filter } from 'lucide-react';
 
@@ -21,9 +20,19 @@ const getStatusColor = (status) => {
 };
 
 export default function RecruiterPipeline() {
-  const [applications, setApplications] = useState([]);
+  const [pipeline, setPipeline] = useState({
+    SUBMITTED: [],
+    UNDER_REVIEW: [],
+    SHORTLISTED: [],
+    INTERVIEW: [],
+    OFFER: [],
+    HIRED: [],
+    REJECTED: [],
+    WITHDRAWN: []
+  });
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   
   // Filters
   const [search, setSearch] = useState('');
@@ -32,61 +41,63 @@ export default function RecruiterPipeline() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    fetchData();
+    // Initial fetch of jobs for filter
+    recruiterService.getJobs().then(jobsData => {
+      setJobs(Array.isArray(jobsData) ? jobsData : []);
+    }).catch(err => console.error(err));
   }, []);
 
-  const fetchData = async () => {
+  useEffect(() => {
+    fetchPipelineData();
+  }, [jobFilter]);
+
+  const fetchPipelineData = async () => {
     setLoading(true);
+    setError(null);
     try {
-      const [appsData, jobsData] = await Promise.all([
-        recruiterService.getAllApplications(),
-        jobService.getJobs()
-      ]);
-      setApplications(appsData);
-      setJobs(jobsData);
+      const selectedJobId = jobFilter !== 'All' ? jobFilter : null;
+      const res = await recruiterService.getPipeline(selectedJobId);
+      setPipeline(res.pipeline || {
+        SUBMITTED: [],
+        UNDER_REVIEW: [],
+        SHORTLISTED: [],
+        INTERVIEW: [],
+        OFFER: [],
+        HIRED: [],
+        REJECTED: [],
+        WITHDRAWN: []
+      });
     } catch (e) {
       console.error(e);
+      setError('Failed to load recruitment pipeline.');
     } finally {
       setLoading(false);
     }
   };
 
   const moveApplication = async (appId, newStage) => {
+    if (newStage === 'WITHDRAWN') {
+      alert('Recruiters cannot move applications into WITHDRAWN.');
+      return;
+    }
     try {
-      await recruiterService.updateApplicationStatus(appId, newStage);
-      fetchData(); // Refresh to reflect history & strict states
+      await recruiterService.updateApplicationStatus(appId, newStage, `Moved to ${newStage}`);
+      fetchPipelineData(); // Refresh to reflect latest pipeline buckets
     } catch (err) {
-      alert(err.message);
+      alert(err.message || 'Failed to update application status.');
     }
   };
 
   if (loading) return <div style={{ padding: '24px', color: 'var(--color-text-muted)' }}>Loading pipeline...</div>;
 
-  // Apply filters
-  let filteredApps = applications;
-  if (jobFilter !== 'All') {
-    filteredApps = filteredApps.filter(a => a.jobId === jobFilter);
-  }
-  if (search.trim()) {
-    const q = search.toLowerCase();
-    filteredApps = filteredApps.filter(a => {
-      const name = `${a.candidate?.firstName || ''} ${a.candidate?.lastName || ''}`.toLowerCase();
-      return name.includes(q);
-    });
-  }
-
-  const grouped = STAGES.reduce((acc, stage) => {
-    acc[stage] = filteredApps.filter(a => a.status === stage);
-    return acc;
-  }, {});
-
   return (
-    <div className="recruiter-workspace" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div className="recruiter-workspace" style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            Recruiter Space <ChevronRight size={12} /> Pipeline
+            <Link to="/recruiter/dashboard" style={{ color: 'inherit', textDecoration: 'none' }}>Recruiter Space</Link>
+            <ChevronRight size={12} /> Pipeline
           </span>
         </div>
         <div>
@@ -94,6 +105,13 @@ export default function RecruiterPipeline() {
           <p style={{ margin: 0, fontSize: '15px', color: 'var(--color-text-muted)' }}>Track applications across hiring stages.</p>
         </div>
       </div>
+
+      {error && (
+        <div style={{ padding: '16px 20px', backgroundColor: 'var(--color-error-bg)', color: 'var(--color-error)', borderRadius: 'var(--radius-md)', marginBottom: '24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>{error}</span>
+          <button onClick={fetchPipelineData} className="btn" style={{ padding: '4px 10px', fontSize: '12px', border: '1px solid currentColor', background: 'transparent', color: 'inherit' }}>Retry</button>
+        </div>
+      )}
 
       {/* Filters */}
       <div style={{ display: 'flex', gap: '16px', marginBottom: '24px', flexWrap: 'wrap', flexShrink: 0 }}>
@@ -127,7 +145,14 @@ export default function RecruiterPipeline() {
       <div className="pipeline-board">
         {STAGES.map(stage => {
           const colors = getStatusColor(stage);
-          const stageApps = grouped[stage];
+          const rawStageApps = pipeline[stage] || [];
+          const stageApps = search.trim()
+            ? rawStageApps.filter(a => {
+                const name = `${a.candidate?.firstName || ''} ${a.candidate?.lastName || ''}`.toLowerCase();
+                return name.includes(search.toLowerCase());
+              })
+            : rawStageApps;
+
           return (
             <div key={stage} className="stage-column" style={{ backgroundColor: 'var(--color-bg-subtle)', borderRadius: 'var(--radius-lg)', padding: '16px', display: 'flex', flexDirection: 'column', border: '1px solid var(--color-border)' }}>
               <div style={{ margin: '0 0 16px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -167,7 +192,7 @@ export default function RecruiterPipeline() {
                     </div>
                     
                     <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', display: 'flex', justifyContent: 'space-between' }}>
-                      <span>Applied: {new Date(app.createdAt || new Date()).toLocaleDateString()}</span>
+                      <span>Applied: {new Date(app.appliedAt || app.createdAt || new Date()).toLocaleDateString()}</span>
                       <Link 
                         to={`/recruiter/candidates/${app.candidateId || app.candidate?.id}`}
                         onClick={(e) => e.stopPropagation()}
@@ -180,7 +205,8 @@ export default function RecruiterPipeline() {
                     {/* Action */}
                     <div onClick={(e) => e.stopPropagation()}>
                       {(() => {
-                        const availableTransitions = recruiterService.getAvailableTransitions(stage);
+                        // Forbid WITHDRAWN transition
+                        const availableTransitions = recruiterService.getAvailableTransitions(stage).filter(s => s !== 'WITHDRAWN');
                         if (availableTransitions.length > 0) {
                           return (
                             <select 
@@ -200,7 +226,7 @@ export default function RecruiterPipeline() {
                             </select>
                           );
                         } else {
-                          return <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', fontStyle: 'italic', padding: '6px 0', textAlign: 'center', backgroundColor: 'var(--color-primary-soft)', borderRadius: 'var(--radius-sm)' }}>Terminal Stage</div>;
+                          return <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', fontStyle: 'italic', padding: '6px 0', textAlign: 'center', backgroundColor: 'var(--color-primary-soft)', borderRadius: 'var(--radius-sm)' }}>{stage === 'WITHDRAWN' ? 'Withdrawn' : 'Terminal Stage'}</div>;
                         }
                       })()}
                     </div>
@@ -209,7 +235,7 @@ export default function RecruiterPipeline() {
                 )}
               </div>
             </div>
-          )
+          );
         })}
       </div>
 
@@ -224,35 +250,42 @@ export default function RecruiterPipeline() {
 
         .pipeline-board {
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
-          gap: 24px;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 20px;
+          align-items: start;
+          width: 100%;
+          padding-bottom: 24px;
         }
 
         .stage-column {
-          align-self: start;
+          width: 100%;
+          min-width: 0;
+          box-sizing: border-box;
         }
 
-        @media (max-width: 1399px) {
+        @media (max-width: 1200px) {
           .pipeline-board {
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(3, minmax(0, 1fr));
           }
         }
 
-        @media (max-width: 991px) {
-          .pipeline-board {
-            grid-template-columns: repeat(2, 1fr);
-          }
+        @media (max-width: 992px) {
           .recruiter-workspace {
             padding: 24px 20px;
           }
+          .pipeline-board {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+          }
         }
         
-        @media (max-width: 767px) {
-          .pipeline-board {
-            grid-template-columns: 1fr;
-          }
+        @media (max-width: 640px) {
           .recruiter-workspace {
             padding: 16px;
+          }
+          .pipeline-board {
+            grid-template-columns: 1fr;
+            gap: 16px;
           }
         }
       `}</style>

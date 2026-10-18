@@ -1,100 +1,53 @@
-import { mockApplications } from '../mocks/mockApplications';
-import { v4 as uuidv4 } from 'uuid';
+import { candidateService } from './candidateService';
+import { jobService } from './jobService';
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const getApps = () => {
-  const localApps = localStorage.getItem('applications');
-  if (!localApps) {
-    saveApps(mockApplications);
-    return mockApplications;
-  }
-  
-  const parsed = JSON.parse(localApps);
-  const existingIds = new Set(parsed.map(a => a.id));
-  const missing = mockApplications.filter(m => !existingIds.has(m.id));
-  
-  if (missing.length > 0) {
-    const combined = [...parsed, ...missing];
-    saveApps(combined);
-    return combined;
-  }
-  
-  return parsed;
-};
-
-const saveApps = (apps) => {
-  localStorage.setItem('applications', JSON.stringify(apps));
-};
-
+/**
+ * Application Service adapter delegating to candidateService and jobService
+ */
 export const applicationService = {
-  getAllApps: () => getApps(),
-
-  getMyApplications: async (candidateId) => {
-    await delay(400);
-    return getApps().filter(app => app.candidateId === candidateId);
+  getAllApps: async () => {
+    return candidateService.getApplications();
   },
-  
-  applyForJob: async (candidateId, jobId, cvData) => {
-    await delay(600);
-    const apps = getApps();
-    
-    // Check duplicate
-    if (apps.some(a => a.candidateId === candidateId && a.jobId === jobId)) {
-      throw new Error('You have already applied for this job.');
+
+  getMyApplications: async (page = 1, limit = 20, status = null) => {
+    return candidateService.getApplications({ status });
+  },
+
+  applyForJob: async (jobIdOrCandidateId, jobIdOrCvId, cvIdOrCoverLetter, maybeCoverLetter) => {
+    // Handle both signatures:
+    // applyForJob(jobId, cvId, coverLetter)
+    // applyForJob(candidateId, jobId, cvId, coverLetter)
+    let finalJobId, finalCvId, finalCoverLetter;
+    if (maybeCoverLetter !== undefined) {
+      finalJobId = jobIdOrCvId;
+      finalCvId = cvIdOrCoverLetter;
+      finalCoverLetter = maybeCoverLetter;
+    } else if (typeof cvIdOrCoverLetter === 'string' && cvIdOrCoverLetter.length > 50) {
+      finalJobId = jobIdOrCandidateId;
+      finalCvId = jobIdOrCvId;
+      finalCoverLetter = cvIdOrCoverLetter;
+    } else {
+      finalJobId = jobIdOrCandidateId;
+      finalCvId = jobIdOrCvId;
+      finalCoverLetter = cvIdOrCoverLetter || '';
     }
 
-    const newApp = {
-      id: uuidv4(),
-      jobId,
-      candidateId,
-      status: 'SUBMITTED',
-      appliedAt: new Date().toISOString(),
-      cvUrl: cvData?.fileName || 'default.pdf',
-      history: [
-        { status: 'SUBMITTED', timestamp: new Date().toISOString(), description: 'Application submitted successfully.' }
-      ]
-    };
-
-    apps.push(newApp);
-    saveApps(apps);
-    return newApp;
+    return jobService.applyToJob(finalJobId, {
+      cvId: finalCvId,
+      coverLetter: finalCoverLetter,
+    });
   },
 
   getApplicationDetails: async (appId) => {
-    await delay(300);
-    const app = getApps().find(a => a.id === appId);
-    if (!app) throw new Error('Application not found');
-    return app;
+    return candidateService.getApplicationById(appId);
   },
 
   withdrawApplication: async (appId) => {
-    await delay(400);
-    const apps = getApps();
-    const idx = apps.findIndex(a => a.id === appId);
-    if (idx === -1) throw new Error('Application not found');
-
-    const app = apps[idx];
-    if (['HIRED', 'REJECTED', 'WITHDRAWN'].includes(app.status)) {
-      throw new Error('Cannot withdraw application at this stage.');
-    }
-
-    app.status = 'WITHDRAWN';
-    app.history = app.history || [];
-    app.history.push({ status: 'WITHDRAWN', timestamp: new Date().toISOString(), description: 'Application withdrawn by candidate.' });
-    
-    saveApps(apps);
-    return app;
+    // Candidate currently has no withdraw mutation per locked backend spec
+    return { message: 'Withdraw is not supported' };
   },
 
-  updateApplication: async (appId, updates) => {
-    await delay(200);
-    const apps = getApps();
-    const idx = apps.findIndex(a => a.id === appId);
-    if (idx === -1) throw new Error('Application not found');
-
-    apps[idx] = { ...apps[idx], ...updates };
-    saveApps(apps);
-    return apps[idx];
-  }
+  updateApplication: async () => {
+    return { message: 'Not supported' };
+  },
 };

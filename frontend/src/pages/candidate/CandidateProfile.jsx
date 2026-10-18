@@ -1,32 +1,39 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { candidateService } from '../../services/candidateService';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { 
   User, FileText, UploadCloud, GraduationCap, 
-  Briefcase, Award, Code, MapPin, Mail, Phone, ChevronRight 
+  Briefcase, Award, Code, MapPin, Mail, Phone, ChevronRight,
+  Globe, Link2, ExternalLink
 } from 'lucide-react';
 
 export default function CandidateProfile() {
   const { user } = useAuth();
   const [profile, setProfile] = useState(null);
+  const [primaryCv, setPrimaryCv] = useState(null);
   const [loading, setLoading] = useState(true);
   const [completionWidth, setCompletionWidth] = useState(0);
-  const navigate = useNavigate();
 
   useEffect(() => {
-    fetchProfile();
+    fetchProfileData();
   }, []);
 
-  const fetchProfile = async () => {
+  const fetchProfileData = async () => {
     setLoading(true);
     try {
-      const data = await candidateService.getProfile(user.id);
-      setProfile(data);
+      const [profileData, cvs] = await Promise.all([
+        candidateService.getProfile(),
+        candidateService.getCVs().catch(() => []),
+      ]);
+      setProfile(profileData);
+      const primary = (cvs || []).find(c => c.isPrimary) || (cvs || [])[0] || null;
+      setPrimaryCv(primary);
     } catch (e) {
-      console.error(e);
+      console.error('Error fetching profile:', e);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -41,14 +48,13 @@ export default function CandidateProfile() {
 
   const completionScore = candidateService.calculateCompletion(profile);
   const fullName = `${profile.firstName || ''} ${profile.lastName || ''}`.trim() || 'Candidate';
-  const initial = fullName.charAt(0).toUpperCase();
+  const initial = fullName.charAt(0).toUpperCase() || 'C';
 
   return (
     <div className="dashboard-page" style={{ width: '100%', maxWidth: '100%' }}>
       
       {/* Top Banner Shell */}
       <section style={{ width: '100%', backgroundColor: 'transparent', padding: '24px 32px 16px', display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}>
-        {/* Breadcrumb */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Link to="/candidate" style={{ color: 'inherit', textDecoration: 'none' }}>Candidate Space</Link> 
@@ -63,12 +69,16 @@ export default function CandidateProfile() {
         {/* Top Profile Summary */}
         <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)', marginBottom: '24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '20px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-            <div style={{ width: '80px', height: '80px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '32px', fontWeight: 600, color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}>
-              {initial}
+            <div style={{ width: '80px', height: '80px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '32px', fontWeight: 600, color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)', overflow: 'hidden' }}>
+              {profile.avatarUrl ? (
+                <img src={profile.avatarUrl} alt={fullName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : initial}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <h1 style={{ fontSize: '24px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>{fullName}</h1>
-              <p style={{ fontSize: '15px', color: 'var(--color-text-secondary)', margin: 0, fontWeight: 500 }}>{profile.title || 'Add your professional headline'}</p>
+              <p style={{ fontSize: '15px', color: 'var(--color-text-secondary)', margin: 0, fontWeight: 500 }}>
+                {profile.headline || 'Add your professional headline'}
+              </p>
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginTop: '4px', flexWrap: 'wrap' }}>
                 {profile.location && (
                   <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
@@ -76,7 +86,7 @@ export default function CandidateProfile() {
                   </span>
                 )}
                 <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
-                  <Mail size={14} /> {user.email || 'Email not provided'}
+                  <Mail size={14} /> {profile.email || user?.email || 'Email not provided'}
                 </span>
                 {profile.phone && (
                   <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
@@ -106,7 +116,7 @@ export default function CandidateProfile() {
                 <User size={18} color="var(--color-text-secondary)" /> About
               </h2>
               {profile.summary ? (
-                <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.6, color: 'var(--color-text-secondary)' }}>
+                <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.6, color: 'var(--color-text-secondary)', whiteSpace: 'pre-wrap' }}>
                   {profile.summary}
                 </p>
               ) : (
@@ -114,24 +124,31 @@ export default function CandidateProfile() {
               )}
             </div>
 
-            {/* Experience */}
+            {/* Work Experience */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>
-                <Briefcase size={18} color="var(--color-text-secondary)" /> Experience
+                <Briefcase size={18} color="var(--color-text-secondary)" /> Work Experience
               </h2>
-              {(!profile.experiences || profile.experiences.length === 0) ? (
+              {(!profile.workExperiences || profile.workExperiences.length === 0) ? (
                 <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-muted)' }}>Add your work experience.</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                  {profile.experiences.map((exp, idx) => (
+                  {profile.workExperiences.map((exp, idx) => (
                     <div key={idx} style={{ display: 'flex', gap: '16px' }}>
                       <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '16px' }}>
-                        {exp.company?.charAt(0) || 'C'}
+                        {(exp.company || 'C').charAt(0).toUpperCase()}
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{exp.position}</h3>
                         <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-secondary)', fontWeight: 500 }}>{exp.company}</p>
-                        <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-muted)' }}>{exp.startDate} - {exp.endDate || 'Present'}</p>
+                        <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-muted)' }}>
+                          {exp.startDate ? new Date(exp.startDate).toLocaleDateString() : ''} - {exp.current ? 'Present' : (exp.endDate ? new Date(exp.endDate).toLocaleDateString() : 'Present')}
+                        </p>
+                        {exp.description && (
+                          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
+                            {exp.description}
+                          </p>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -155,8 +172,12 @@ export default function CandidateProfile() {
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{edu.school}</h3>
-                        <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-secondary)', fontWeight: 500 }}>{edu.degree} in {edu.major}</p>
-                        <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-muted)' }}>{edu.startDate} - {edu.endDate}</p>
+                        <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                          {edu.degree}{edu.fieldOfStudy ? ` in ${edu.fieldOfStudy}` : ''}
+                        </p>
+                        <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-muted)' }}>
+                          {edu.startDate ? new Date(edu.startDate).toLocaleDateString() : ''} - {edu.current ? 'Present' : (edu.endDate ? new Date(edu.endDate).toLocaleDateString() : 'Completed')}
+                        </p>
                       </div>
                     </div>
                   ))}
@@ -175,19 +196,43 @@ export default function CandidateProfile() {
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {profile.skills.map((skill, idx) => (
                     <span key={idx} className="badge" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text-secondary)', fontSize: '13px', padding: '6px 12px' }}>
-                      {skill}
+                      {typeof skill === 'string' ? skill : (skill.name || String(skill))}
                     </span>
                   ))}
                 </div>
               )}
             </div>
 
+            {/* Certifications */}
+            {profile.certifications && profile.certifications.length > 0 && (
+              <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
+                <h2 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 16px 0', color: 'var(--color-text)' }}>
+                  <Award size={18} color="var(--color-text-secondary)" /> Certifications
+                </h2>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {profile.certifications.map((cert, idx) => (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--color-text)' }}>{cert.name}</h4>
+                        <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--color-text-secondary)' }}>{cert.issuer}</p>
+                      </div>
+                      {cert.issueDate && (
+                        <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                          {new Date(cert.issueDate).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
           </div>
 
           {/* RIGHT / SUPPORTING COLUMN */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
             
-            {/* Profile Strength (Exact Dashboard Replica) */}
+            {/* Profile Strength */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: 'var(--shadow-sm)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>Profile Strength</span>
@@ -201,18 +246,18 @@ export default function CandidateProfile() {
               </p>
             </div>
 
-            {/* Primary CV (Exact Dashboard Replica) */}
+            {/* Primary CV */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: 'var(--shadow-sm)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>Primary CV</span>
-                {profile.cv && (
+                {primaryCv && (
                   <span className="badge" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
                     Active
                   </span>
                 )}
               </div>
               
-              {profile.cv ? (
+              {primaryCv ? (
                 <>
                   <div className="row-hover" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, padding: '12px', backgroundColor: 'var(--color-primary-soft)', borderRadius: 'var(--radius-md)' }}>
                     <div style={{ width: '36px', height: '36px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-card-bg)', color: 'var(--color-error)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: 'var(--shadow-sm)' }}>
@@ -220,15 +265,17 @@ export default function CandidateProfile() {
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, gap: '2px' }}>
                       <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {profile.cv.filename}
+                        {primaryCv.fileName}
                       </span>
-                      <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Uploaded {new Date(profile.cv.uploadedAt).toLocaleDateString()}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                        Uploaded {new Date(primaryCv.uploadedAt).toLocaleDateString()}
+                      </span>
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '4px' }}>
                     <Link to="/candidate/profile/cv" className="btn btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
-                      Manage CV
+                      Manage CVs
                     </Link>
                   </div>
                 </>
@@ -237,11 +284,35 @@ export default function CandidateProfile() {
                   <UploadCloud size={24} color="var(--color-text-muted)" />
                   <p style={{ fontSize: '13px', color: 'var(--color-text-muted)', margin: 0 }}>No CV uploaded</p>
                   <Link to="/candidate/profile/cv" className="btn btn-secondary" style={{ marginTop: '4px' }}>
-                    Manage CV
+                    Manage CVs
                   </Link>
                 </div>
               )}
             </div>
+
+            {/* Links & Social */}
+            {(profile.linkedIn || profile.github || profile.portfolio) && (
+              <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '12px', boxShadow: 'var(--shadow-sm)' }}>
+                <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>Online Presence</h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {profile.linkedIn && (
+                    <a href={profile.linkedIn.startsWith('http') ? profile.linkedIn : `https://${profile.linkedIn}`} target="_blank" rel="noreferrer" style={{ fontSize: '13px', color: 'var(--color-text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Link2 size={14} /> LinkedIn
+                    </a>
+                  )}
+                  {profile.github && (
+                    <a href={profile.github.startsWith('http') ? profile.github : `https://${profile.github}`} target="_blank" rel="noreferrer" style={{ fontSize: '13px', color: 'var(--color-text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Link2 size={14} /> GitHub
+                    </a>
+                  )}
+                  {profile.portfolio && (
+                    <a href={profile.portfolio.startsWith('http') ? profile.portfolio : `https://${profile.portfolio}`} target="_blank" rel="noreferrer" style={{ fontSize: '13px', color: 'var(--color-text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Globe size={14} /> Portfolio
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
 
           </div>
 

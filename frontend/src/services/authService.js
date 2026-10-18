@@ -1,178 +1,193 @@
-import { mockUsers } from '../mocks/mockUsers';
-
-// Simulate API delay
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const getUsers = () => {
-  const usersStr = localStorage.getItem('mockUsers');
-  let storedUsers = [];
-  if (usersStr) {
-    try {
-      storedUsers = JSON.parse(usersStr);
-    } catch (e) {}
-  }
-
-  if (!Array.isArray(storedUsers) || storedUsers.length === 0) {
-    localStorage.setItem('mockUsers', JSON.stringify(mockUsers));
-    return mockUsers;
-  }
-
-  let changed = false;
-  mockUsers.forEach(defaultUser => {
-    const existingIndex = storedUsers.findIndex(u => u.email === defaultUser.email);
-    if (existingIndex === -1) {
-      storedUsers.push(defaultUser);
-      changed = true;
-    } else if (!storedUsers[existingIndex].password) {
-      storedUsers[existingIndex].password = defaultUser.password;
-      changed = true;
-    }
-  });
-
-  if (changed) {
-    localStorage.setItem('mockUsers', JSON.stringify(storedUsers));
-  }
-
-  return storedUsers;
-};
-
-const saveUsers = (users) => {
-  localStorage.setItem('mockUsers', JSON.stringify(users));
-};
+const API_BASE_URL = 'http://localhost:3000/api';
 
 export const authService = {
   login: async (email, password) => {
-    await delay(500);
-    const users = getUsers();
-    const user = users.find((u) => u.email === email && u.password === password);
-    if (!user) {
-      throw new Error('Invalid email or password');
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Login failed');
+      }
+
+      // Save token and user to localStorage
+      localStorage.setItem('token', data.data.token);
+      localStorage.setItem('auth', JSON.stringify({
+        user: data.data.user,
+        token: data.data.token,
+      }));
+
+      return { user: data.data.user, token: data.data.token };
+    } catch (error) {
+      throw error;
     }
-    if (user.status === 'INACTIVE') {
-      throw new Error('Account is inactive. Please contact support.');
-    }
-    
-    // Create a mock token
-    const token = `mock-jwt-token-${user.id}`;
-    
-    // Save to localStorage
-    const authData = { user, token };
-    localStorage.setItem('auth', JSON.stringify(authData));
-    
-    return authData;
   },
 
   registerCandidate: async (data) => {
-    await delay(500);
-    const users = getUsers();
-    
-    if (users.find(u => u.email === data.email)) {
-      throw new Error('Email is already registered.');
-    }
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: data.email,
+          password: data.password,
+          firstName: data.firstName,
+          lastName: data.lastName,
+        }),
+      });
 
-    const newUser = {
-      id: `c${Date.now()}`,
-      email: data.email,
-      password: data.password,
-      role: 'CANDIDATE',
-      profile: {
-        firstName: data.firstName,
-        lastName: data.lastName,
-        title: data.title || '',
-        phone: data.phone || ''
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Registration failed');
       }
-    };
-    
-    users.push(newUser);
-    saveUsers(users);
-    
-    // Auto-login after registration
-    const token = `mock-jwt-token-${newUser.id}`;
-    const authData = { user: newUser, token };
-    localStorage.setItem('auth', JSON.stringify(authData));
-    
-    return authData;
+
+      // Auto-login after registration
+      localStorage.setItem('token', result.data.token || '');
+      localStorage.setItem('auth', JSON.stringify({
+        user: result.data.user,
+        token: result.data.token,
+      }));
+
+      return { user: result.data.user, token: result.data.token };
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  getMe: async () => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return null;
+
+      const response = await fetch(`${API_BASE_URL}/auth/me`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        localStorage.removeItem('auth');
+        localStorage.removeItem('token');
+        throw new Error(data.message || 'Session expired');
+      }
+
+      // Update localStorage with fresh user data
+      const auth = JSON.parse(localStorage.getItem('auth') || '{}');
+      auth.user = data.data.user;
+      auth.token = token;
+      localStorage.setItem('auth', JSON.stringify(auth));
+
+      return data.data.user;
+    } catch (error) {
+      localStorage.removeItem('auth');
+      localStorage.removeItem('token');
+      throw error;
+    }
+  },
+
+  refreshToken: async () => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) throw new Error('No token found');
+
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Refresh failed');
+      }
+
+      localStorage.setItem('token', data.data.token);
+      localStorage.setItem('auth', JSON.stringify({
+        user: data.data.user,
+        token: data.data.token,
+      }));
+
+      return { user: data.data.user, token: data.data.token };
+    } catch (error) {
+      throw error;
+    }
   },
 
   requestPasswordReset: async (email) => {
-    await delay(500);
-    const users = getUsers();
-    const user = users.find(u => u.email === email);
-    
-    // Always return a neutral success message
-    const response = { success: true, message: 'If an account exists, a reset link has been sent.' };
-    
-    if (user) {
-      // Generate a mock reset token
-      const token = `reset-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-      const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes
-      
-      const resetTokenData = {
-        token,
-        userId: user.id,
-        expiresAt,
-        used: false
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Request failed');
+      }
+
+      return {
+        message: data.data?.message || 'If the email is registered, a password reset link has been sent.',
+        resetTokenForDev: data.data?.resetTokenForDev || null,
+        devResetLink: data.data?.resetTokenForDev ? `/reset-password?token=${data.data.resetTokenForDev}` : null,
       };
-      
-      // Save token to mock DB
-      const tokensStr = localStorage.getItem('passwordResetTokens');
-      const tokens = tokensStr ? JSON.parse(tokensStr) : [];
-      tokens.push(resetTokenData);
-      localStorage.setItem('passwordResetTokens', JSON.stringify(tokens));
-      
-      // Development mock: log the link to console so it can be tested without real email delivery
-      const resetLink = `${window.location.origin}/reset-password?token=${token}`;
-      console.log(`[DEV EMAIL MOCK] Password reset link for ${email}:`, resetLink);
-      
-      // Expose reset link in the response for dev UI testing purposes only
-      response.devResetLink = resetLink;
+    } catch (error) {
+      throw error;
     }
-    
-    return response;
   },
 
   resetPassword: async (token, newPassword) => {
-    await delay(500);
-    const tokensStr = localStorage.getItem('passwordResetTokens');
-    const tokens = tokensStr ? JSON.parse(tokensStr) : [];
-    
-    const tokenIndex = tokens.findIndex(t => t.token === token);
-    
-    if (tokenIndex === -1) {
-      throw new Error('Invalid or non-existent reset token.');
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, newPassword }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Reset failed');
+      }
+
+      return data.data;
+    } catch (error) {
+      throw error;
     }
-    
-    const tokenData = tokens[tokenIndex];
-    
-    if (tokenData.used) {
-      throw new Error('This reset link has already been used.');
-    }
-    
-    if (Date.now() > tokenData.expiresAt) {
-      throw new Error('This reset link has expired. Please request a new one.');
-    }
-    
-    const users = getUsers();
-    const userIndex = users.findIndex(u => u.id === tokenData.userId);
-    
-    if (userIndex === -1) {
-      throw new Error('User associated with this token not found.');
-    }
-    
-    // Update password
-    users[userIndex].password = newPassword;
-    saveUsers(users);
-    
-    // Invalidate token
-    tokens[tokenIndex].used = true;
-    localStorage.setItem('passwordResetTokens', JSON.stringify(tokens));
-    
-    return { success: true };
   },
 
   logout: async () => {
-    await delay(200);
-    localStorage.removeItem('auth');
+    try {
+      const token = localStorage.getItem('token');
+      if (token) {
+        await fetch(`${API_BASE_URL}/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+        });
+      }
+    } catch (error) {
+      // Ignore network errors on logout
+    } finally {
+      localStorage.removeItem('auth');
+      localStorage.removeItem('token');
+    }
   },
 
   getCurrentUser: () => {
@@ -181,31 +196,30 @@ export const authService = {
   },
 
   updateProfile: async (updatedData) => {
-    await delay(300);
-    const data = localStorage.getItem('auth');
-    if (data) {
-      const auth = JSON.parse(data);
-      
-      // Handle nested profile updates
-      if (updatedData.profile && auth.user.profile) {
-        auth.user.profile = { ...auth.user.profile, ...updatedData.profile };
-      }
-      
-      auth.user = { ...auth.user, ...updatedData };
-      localStorage.setItem('auth', JSON.stringify(auth));
-      
-      const users = getUsers();
-      const index = users.findIndex(u => u.id === auth.user.id);
-      if (index !== -1) {
-        if (updatedData.profile && users[index].profile) {
-          users[index].profile = { ...users[index].profile, ...updatedData.profile };
-        }
-        users[index] = { ...users[index], ...updatedData };
-        saveUsers(users);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_BASE_URL}/candidate/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify(updatedData),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Update failed');
       }
 
-      return auth.user;
+      const auth = JSON.parse(localStorage.getItem('auth') || '{}');
+      auth.user = data.data;
+      localStorage.setItem('auth', JSON.stringify(auth));
+
+      return data.data;
+    } catch (error) {
+      throw error;
     }
-    return null;
-  }
+  },
 };

@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../../services/adminService';
-import { jobService } from '../../services/jobService';
 import { Users, Briefcase, FileText, CheckCircle, ArrowRight, User } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -12,19 +11,27 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    Promise.all([
-      adminService.getDashboardStats(),
-      adminService.getUsers(),
-      jobService.getJobs()
-    ]).then(([statsData, usersData, jobsData]) => {
-      setStats(statsData);
-      setUsers(usersData.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
-      setJobs(jobsData.sort((a, b) => new Date(b.postedAt || 0) - new Date(a.postedAt || 0)));
-      setLoading(false);
-    });
+    adminService.getDashboard()
+      .then((statsData) => {
+        setStats(statsData);
+        setUsers(Array.isArray(statsData?.recentUsers) ? statsData.recentUsers : []);
+        setJobs(Array.isArray(statsData?.recentJobs) ? statsData.recentJobs : []);
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error('Failed to load dashboard:', err);
+        setLoading(false);
+      });
   }, []);
 
   if (loading) return <div style={{ padding: '24px', color: 'var(--color-text-muted)' }}>Loading dashboard...</div>;
+
+  const totalUsers = stats?.totalUsers || 0;
+  const totalCandidates = stats?.totalCandidates || 0;
+  const totalRecruiters = stats?.totalRecruiters || 0;
+  const activeJobs = stats?.activeJobs || 0;
+  const totalApplications = stats?.totalApplications || 0;
+  const hiredCount = stats?.hiredCount !== undefined ? stats.hiredCount : (stats?.hired || 0);
 
   return (
     <div className="admin-workspace">
@@ -42,9 +49,9 @@ export default function AdminDashboard() {
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text-muted)' }}>Total Users</span>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '4px' }}>
-              <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1 }}>{stats.totalUsers}</span>
+              <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1 }}>{totalUsers}</span>
             </div>
-            <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '4px' }}>{stats.totalCandidates} C | {stats.totalRecruiters} R</span>
+            <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '4px' }}>{totalCandidates} C | {totalRecruiters} R</span>
           </div>
         </div>
         
@@ -54,7 +61,7 @@ export default function AdminDashboard() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text-muted)' }}>Active Jobs</span>
-            <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1, marginTop: '4px' }}>{stats.activeJobs}</span>
+            <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1, marginTop: '4px' }}>{activeJobs}</span>
           </div>
         </div>
 
@@ -64,7 +71,7 @@ export default function AdminDashboard() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text-muted)' }}>Total Applications</span>
-            <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1, marginTop: '4px' }}>{stats.totalApplications}</span>
+            <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1, marginTop: '4px' }}>{totalApplications}</span>
           </div>
         </div>
 
@@ -74,7 +81,7 @@ export default function AdminDashboard() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text-muted)' }}>Hired Candidates</span>
-            <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1, marginTop: '4px' }}>{stats.hired}</span>
+            <span style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1, marginTop: '4px' }}>{hiredCount}</span>
           </div>
         </div>
       </div>
@@ -93,7 +100,7 @@ export default function AdminDashboard() {
             </div>
             <div style={{ padding: '0 24px' }}>
               {users.slice(0, 4).map((u, i) => (
-                <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', borderBottom: i !== 3 ? '1px solid var(--color-border)' : 'none' }}>
+                <div key={u.id || u._id || i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', borderBottom: i !== Math.min(users.length - 1, 3) ? '1px solid var(--color-border)' : 'none' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: 'var(--color-primary-soft)', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 600 }}>
                       <User size={16} />
@@ -104,8 +111,8 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <span className="badge" style={{ backgroundColor: u.status === 'ACTIVE' ? 'var(--color-success-bg)' : 'var(--color-error-bg)', color: u.status === 'ACTIVE' ? 'var(--color-success)' : 'var(--color-error)', fontSize: '11px', padding: '4px 8px' }}>
-                      {u.status}
+                    <span className="badge" style={{ backgroundColor: u.isActive ? 'var(--color-success-bg)' : 'var(--color-error-bg)', color: u.isActive ? 'var(--color-success)' : 'var(--color-error)', fontSize: '11px', padding: '4px 8px' }}>
+                      {u.isActive ? 'ACTIVE' : 'INACTIVE'}
                     </span>
                     <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '4px' }}>
                       {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'N/A'}
@@ -113,6 +120,9 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               ))}
+              {users.length === 0 && (
+                <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--color-text-muted)', fontSize: '14px' }}>No registrations yet.</div>
+              )}
             </div>
           </div>
 
@@ -124,10 +134,12 @@ export default function AdminDashboard() {
             </div>
             <div style={{ padding: '0 24px' }}>
               {jobs.slice(0, 4).map((j, i) => (
-                <div key={j.id} onClick={() => navigate('/admin/jobs')} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', borderBottom: i !== 3 ? '1px solid var(--color-border)' : 'none', cursor: 'pointer' }}>
+                <div key={j.id || j._id || i} onClick={() => navigate('/admin/jobs')} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', borderBottom: i !== Math.min(jobs.length - 1, 3) ? '1px solid var(--color-border)' : 'none', cursor: 'pointer' }}>
                   <div>
                     <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>{j.title}</div>
-                    <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '2px' }}>{j.company || 'TalentPulse'} • {j.type}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
+                      {j.company || 'Not provided'} • {j.employmentType || j.type || 'Full-time'}
+                    </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <span className="badge" style={{ backgroundColor: j.status === 'PUBLISHED' ? 'var(--color-info-bg)' : 'var(--color-primary-soft)', color: j.status === 'PUBLISHED' ? 'var(--color-info)' : 'var(--color-text-secondary)', fontSize: '11px', padding: '4px 8px' }}>
@@ -136,6 +148,9 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               ))}
+              {jobs.length === 0 && (
+                <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--color-text-muted)', fontSize: '14px' }}>No jobs posted yet.</div>
+              )}
             </div>
           </div>
         </div>
@@ -151,15 +166,15 @@ export default function AdminDashboard() {
             <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)' }}>Candidates</span>
-                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{stats.totalCandidates}</span>
+                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{totalCandidates}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)' }}>Recruiters</span>
-                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{stats.totalRecruiters}</span>
+                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{totalRecruiters}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)' }}>Admins</span>
-                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{stats.totalUsers - stats.totalCandidates - stats.totalRecruiters}</span>
+                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{Math.max(0, totalUsers - totalCandidates - totalRecruiters)}</span>
               </div>
             </div>
           </div>
@@ -172,15 +187,15 @@ export default function AdminDashboard() {
             <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)' }}>Total Submitted</span>
-                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{stats.totalApplications}</span>
+                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{totalApplications}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)' }}>Offers Extended</span>
-                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{stats.offers || 0}</span>
+                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{stats?.offers || stats?.applicationSummary?.OFFER || 0}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)' }}>Hired</span>
-                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{stats.hired}</span>
+                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{hiredCount}</span>
               </div>
             </div>
           </div>

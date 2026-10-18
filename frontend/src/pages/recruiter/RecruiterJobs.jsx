@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { jobService } from '../../services/jobService';
 import { recruiterService } from '../../services/recruiterService';
 import { Plus, Edit2, ChevronRight, Users, MoreVertical } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -7,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 export default function RecruiterJobs() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('All');
   const navigate = useNavigate();
 
@@ -15,22 +15,19 @@ export default function RecruiterJobs() {
   }, []);
 
   const fetchJobs = async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const data = await jobService.getJobs();
-      const allApps = await recruiterService.getAllApplications();
-      
-      const enhancedJobs = data.map(job => {
-        const count = allApps.filter(a => a.jobId === job.id).length;
-        return {
-          ...job,
-          applicantCount: count,
-          dateDisplay: job.createdAt || job.postedAt || new Date().toISOString()
-        };
-      });
+      const data = await recruiterService.getJobs();
+      const enhancedJobs = (Array.isArray(data) ? data : []).map(job => ({
+        ...job,
+        dateDisplay: job.createdAt || job.publishedAt || new Date().toISOString()
+      }));
       enhancedJobs.sort((a, b) => new Date(b.dateDisplay) - new Date(a.dateDisplay));
       setJobs(enhancedJobs);
-    } catch (error) {
-      console.error('Error fetching jobs:', error);
+    } catch (err) {
+      console.error('Error fetching jobs:', err);
+      setError('Failed to load jobs.');
     } finally {
       setLoading(false);
     }
@@ -52,7 +49,8 @@ export default function RecruiterJobs() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '32px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            Recruiter Space <ChevronRight size={12} /> Jobs
+            <Link to="/recruiter/dashboard" style={{ color: 'inherit', textDecoration: 'none' }}>Recruiter Space</Link>
+            <ChevronRight size={12} /> Jobs
           </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px' }}>
@@ -67,6 +65,13 @@ export default function RecruiterJobs() {
           </div>
         </div>
       </div>
+
+      {error && (
+        <div style={{ padding: '16px 20px', backgroundColor: 'var(--color-error-bg)', color: 'var(--color-error)', borderRadius: 'var(--radius-md)', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>{error}</span>
+          <button onClick={fetchJobs} className="btn" style={{ padding: '4px 10px', fontSize: '12px', border: '1px solid currentColor', background: 'transparent', color: 'inherit' }}>Retry</button>
+        </div>
+      )}
       
       {/* Filter Row */}
       <div style={{ display: 'flex', marginBottom: '20px' }}>
@@ -132,7 +137,7 @@ export default function RecruiterJobs() {
                   {/* Job Title */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
                     <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{job.title}</div>
-                    <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>ID: {job.id.substring(0, 8)}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>ID: {String(job.id).substring(0, 8)}</div>
                   </div>
 
                   {/* Status */}
@@ -169,7 +174,7 @@ export default function RecruiterJobs() {
                   {/* Applicants & Actions */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '24px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', width: '60px', justifyContent: 'flex-end' }}>
-                      <Users size={14} /> {job.applicantCount || 0}
+                      <Users size={14} /> {job.applicantCount || job.applicationCount || 0}
                     </div>
                     
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>

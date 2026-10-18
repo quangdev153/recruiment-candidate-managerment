@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { recruiterService } from '../../services/recruiterService';
-import { User, Mail, MapPin, Briefcase, FileText, ChevronRight, Phone, Shield, GraduationCap, ExternalLink } from 'lucide-react';
+import { User, Mail, MapPin, Briefcase, FileText, ChevronRight, Phone, Shield, GraduationCap, ExternalLink, Award, Globe, Link2 } from 'lucide-react';
 
 const getStatusColor = (status) => {
   switch(status) {
@@ -38,10 +38,12 @@ export default function RecruiterCandidateDetails() {
         setCandidate(candData);
         
         // Also fetch candidate's applications for the context panel
-        const allApps = await recruiterService.getAllApplications();
-        const candApps = allApps.filter(a => a.candidateId === id || (a.candidate && a.candidate.id === id));
+        const allApps = await recruiterService.getApplications();
+        const candApps = (Array.isArray(allApps) ? allApps : []).filter(
+          a => a.candidateId === id || (a.candidate && (a.candidate.id === id || a.candidate._id === id))
+        );
         // Sort newest first
-        const sortedApps = candApps.sort((a, b) => new Date(b.createdAt || b.appliedAt || 0) - new Date(a.createdAt || a.appliedAt || 0));
+        const sortedApps = candApps.sort((a, b) => new Date(b.appliedAt || b.createdAt || 0) - new Date(a.appliedAt || a.createdAt || 0));
         setApplications(sortedApps);
         
       } catch (e) {
@@ -72,7 +74,7 @@ export default function RecruiterCandidateDetails() {
     </div>
   );
 
-  const primaryCv = candidate.cv || (candidate.cvs && candidate.cvs.find(cv => cv.isPrimary === true));
+  const primaryCv = candidate.primaryCv;
 
   return (
     <div className="recruiter-workspace">
@@ -80,7 +82,8 @@ export default function RecruiterCandidateDetails() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            Recruiter Space <ChevronRight size={12} /> 
+            <Link to="/recruiter/dashboard" style={{ color: 'inherit', textDecoration: 'none' }}>Recruiter Space</Link>
+            <ChevronRight size={12} /> 
             <Link to="/recruiter/candidates" style={{ color: 'var(--color-text-muted)', textDecoration: 'none' }} className="hover-text-primary">Candidates</Link> 
             <ChevronRight size={12} /> Candidate Detail
           </span>
@@ -95,11 +98,14 @@ export default function RecruiterCandidateDetails() {
         <div style={{ flex: 1, minWidth: '250px' }}>
           <h1 style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', margin: '0 0 8px 0' }}>{candidate.firstName} {candidate.lastName}</h1>
           <p style={{ margin: '0 0 12px 0', fontSize: '16px', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 500 }}>
-            <Briefcase size={16} /> {candidate.title || 'Professional'}
+            <Briefcase size={16} /> {candidate.headline || 'Professional'}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '16px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><MapPin size={14} /> {candidate.location || 'Not provided'}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Mail size={14} /> {candidate.email || 'Not provided'}</span>
+            {candidate.phone && (
+              <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Phone size={14} /> {candidate.phone}</span>
+            )}
           </div>
         </div>
       </div>
@@ -123,18 +129,21 @@ export default function RecruiterCandidateDetails() {
           )}
 
           {/* Work Experience */}
-          {candidate.experiences && candidate.experiences.length > 0 && (
+          {Array.isArray(candidate.workExperiences) && candidate.workExperiences.length > 0 && (
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <h2 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>
                 <Briefcase size={20} color="var(--color-text-secondary)" /> Work Experience
               </h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                {candidate.experiences.map((exp, idx) => (
+                {candidate.workExperiences.map((exp, idx) => (
                   <div key={idx} style={{ paddingLeft: '16px', borderLeft: '2px solid var(--color-border)', position: 'relative' }}>
                     <div style={{ position: 'absolute', left: '-5px', top: '6px', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--color-primary)' }}></div>
                     <h4 style={{ margin: '0 0 4px 0', fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{exp.position}</h4>
                     <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: 'var(--color-text-secondary)', fontWeight: 500 }}>{exp.company}</p>
                     <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-muted)' }}>{exp.startDate} – {exp.endDate || 'Present'}</p>
+                    {exp.description && (
+                      <p style={{ margin: '8px 0 0 0', fontSize: '13px', color: 'var(--color-text-secondary)' }}>{exp.description}</p>
+                    )}
                   </div>
                 ))}
               </div>
@@ -142,7 +151,7 @@ export default function RecruiterCandidateDetails() {
           )}
 
           {/* Education */}
-          {candidate.educations && candidate.educations.length > 0 && (
+          {Array.isArray(candidate.educations) && candidate.educations.length > 0 && (
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <h2 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>
                 <GraduationCap size={20} color="var(--color-text-secondary)" /> Education
@@ -161,7 +170,7 @@ export default function RecruiterCandidateDetails() {
           )}
 
           {/* Skills */}
-          {candidate.skills && candidate.skills.length > 0 && (
+          {Array.isArray(candidate.skills) && candidate.skills.length > 0 && (
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <h2 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 16px 0', color: 'var(--color-text)' }}>
                 <Shield size={20} color="var(--color-text-secondary)" /> Skills
@@ -175,8 +184,25 @@ export default function RecruiterCandidateDetails() {
               </div>
             </div>
           )}
+
+          {/* Certifications */}
+          {Array.isArray(candidate.certifications) && candidate.certifications.length > 0 && (
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 16px 0', color: 'var(--color-text)' }}>
+                <Award size={20} color="var(--color-text-secondary)" /> Certifications
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {candidate.certifications.map((cert, idx) => (
+                  <div key={idx} style={{ padding: '12px 16px', backgroundColor: 'var(--color-bg-subtle)', borderRadius: 'var(--radius-md)' }}>
+                    <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>{cert.name || cert}</div>
+                    {cert.issuer && <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '2px' }}>{cert.issuer}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           
-          {/* General Resume / CV */}
+          {/* General Resume / Primary CV */}
           <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
             <h2 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>
               <FileText size={20} color="var(--color-text-secondary)" /> Primary Resume
@@ -188,15 +214,19 @@ export default function RecruiterCandidateDetails() {
                       <FileText size={24} />
                    </div>
                    <div>
-                      <p style={{ margin: '0 0 4px 0', fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>{primaryCv.filename || 'Resume.pdf'}</p>
-                      <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-muted)' }}>Uploaded on profile</p>
+                      <p style={{ margin: '0 0 4px 0', fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>{primaryCv.fileName || 'Resume.pdf'}</p>
+                      <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-muted)' }}>Primary candidate CV</p>
                    </div>
                  </div>
-                 <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '13px' }}>Download</button>
+                 {primaryCv.fileUrl && (
+                   <a href={primaryCv.fileUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '13px', textDecoration: 'none' }}>
+                     View File
+                   </a>
+                 )}
               </div>
             ) : (
               <div style={{ padding: '24px', textAlign: 'center', backgroundColor: 'var(--color-bg-subtle)', borderRadius: 'var(--radius-md)', border: '1px dashed var(--color-border)', color: 'var(--color-text-muted)' }}>
-                <p style={{ margin: 0, fontSize: '14px' }}>Not provided</p>
+                <p style={{ margin: 0, fontSize: '14px' }}>No primary CV provided.</p>
               </div>
             )}
           </div>
@@ -228,6 +258,26 @@ export default function RecruiterCandidateDetails() {
                   <MapPin size={14} color="var(--color-text-muted)" /> {candidate.location || 'Not provided'}
                 </div>
               </div>
+
+              {(candidate.linkedIn || candidate.github || candidate.portfolio) && (
+                <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {candidate.linkedIn && (
+                    <a href={candidate.linkedIn} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--color-primary)', textDecoration: 'none' }}>
+                      <Link2 size={14} /> LinkedIn Profile
+                    </a>
+                  )}
+                  {candidate.github && (
+                    <a href={candidate.github} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--color-primary)', textDecoration: 'none' }}>
+                      <Link2 size={14} /> GitHub Profile
+                    </a>
+                  )}
+                  {candidate.portfolio && (
+                    <a href={candidate.portfolio} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--color-primary)', textDecoration: 'none' }}>
+                      <Globe size={14} /> Portfolio Website
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -254,10 +304,10 @@ export default function RecruiterCandidateDetails() {
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 6px', borderRadius: 'var(--radius-sm)', backgroundColor: statusColor.bg, color: statusColor.color, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                          {app.status.replace('_', ' ')}
+                          {app.status ? app.status.replace('_', ' ') : 'SUBMITTED'}
                         </span>
                         <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
-                          {new Date(app.createdAt || app.appliedAt || new Date()).toLocaleDateString()}
+                          {new Date(app.appliedAt || app.createdAt || new Date()).toLocaleDateString()}
                         </span>
                       </div>
                     </Link>
@@ -266,7 +316,7 @@ export default function RecruiterCandidateDetails() {
               </div>
             ) : (
               <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-muted)', fontStyle: 'italic' }}>
-                This candidate has no active applications.
+                This candidate has no active applications for your jobs.
               </p>
             )}
           </div>

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { recruiterService } from '../../services/recruiterService';
-import { jobService } from '../../services/jobService';
 import { Briefcase, FileText, CheckCircle, Users, Calendar, Clock, Plus, ChevronRight, BarChart } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -23,13 +22,21 @@ const getStageColor = (status) => {
 const STAGES = ['SUBMITTED', 'UNDER_REVIEW', 'SHORTLISTED', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'];
 
 export default function RecruiterDashboard() {
-  const [stats, setStats] = useState(null);
+  const [stats, setStats] = useState({
+    activeJobs: 0,
+    totalJobs: 0,
+    totalApps: 0,
+    newApps: 0,
+    shortlisted: 0,
+    hired: 0
+  });
   const [recentApps, setRecentApps] = useState([]);
   const [pipelineSnapshot, setPipelineSnapshot] = useState({});
   const [interviews, setInterviews] = useState([]);
   const [activeJobs, setActiveJobs] = useState([]);
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -37,51 +44,32 @@ export default function RecruiterDashboard() {
   }, []);
 
   const fetchDashboardData = async () => {
+    setLoading(true);
+    setError(null);
     try {
-      // 1. KPIs
-      const dashboardStats = await recruiterService.getDashboardStats();
-      setStats(dashboardStats);
+      const [dashData, publishedJobs] = await Promise.all([
+        recruiterService.getDashboard(),
+        recruiterService.getJobs({ status: 'PUBLISHED', limit: 5 })
+      ]);
 
-      // 2. All Applications
-      const allApps = await recruiterService.getAllApplications();
-      
-      // Calculate Pipeline Snapshot
-      const pCounts = {};
-      allApps.forEach(a => {
-        pCounts[a.status] = (pCounts[a.status] || 0) + 1;
+      const pipeline = dashData.pipelineSummary || {};
+
+      setStats({
+        activeJobs: dashData.activeJobs || 0,
+        totalJobs: dashData.totalJobs || 0,
+        totalApps: dashData.totalApplications || 0,
+        newApps: pipeline.SUBMITTED || 0,
+        shortlisted: pipeline.SHORTLISTED || 0,
+        hired: dashData.hiredCount || 0
       });
-      setPipelineSnapshot(pCounts);
 
-      // Recent Applications (Top 5)
-      const sortedApps = [...allApps].sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
-      setRecentApps(sortedApps.slice(0, 5));
-
-      // 3. Active Jobs
-      const jobs = await jobService.getJobs();
-      const published = jobs.filter(j => j.status === 'PUBLISHED');
-      published.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-      
-      // Attach applicant counts to jobs
-      const jobsWithCounts = published.slice(0, 5).map(job => {
-        const count = allApps.filter(a => a.jobId === job.id).length;
-        return { ...job, applicantCount: count };
-      });
-      setActiveJobs(jobsWithCounts);
-
-      // 4. Upcoming Interviews
-      const intsText = localStorage.getItem('interviews');
-      const ints = intsText ? JSON.parse(intsText) : [];
-      const upcoming = ints.filter(i => i.status === 'SCHEDULED' || new Date(i.date) > new Date());
-      upcoming.sort((a, b) => new Date(a.date) - new Date(b.date));
-      
-      const enrichedInterviews = upcoming.slice(0, 5).map(i => {
-        const app = allApps.find(a => a.jobId === i.jobId && a.candidateId === i.candidateId) || {};
-        return { ...i, candidate: app.candidate || { firstName: 'Unknown', lastName: '' }, job: app.job || { title: 'Unknown Role' } };
-      });
-      setInterviews(enrichedInterviews);
-
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
+      setPipelineSnapshot(pipeline);
+      setRecentApps(Array.isArray(dashData.recentApplications) ? dashData.recentApplications : []);
+      setInterviews(Array.isArray(dashData.upcomingInterviewList) ? dashData.upcomingInterviewList : []);
+      setActiveJobs(Array.isArray(publishedJobs) ? publishedJobs.slice(0, 5) : []);
+    } catch (err) {
+      console.error('Error fetching dashboard data:', err);
+      setError('Failed to load dashboard data.');
     } finally {
       setLoading(false);
     }
@@ -96,7 +84,7 @@ export default function RecruiterDashboard() {
       <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px' }}>
         <div>
           <h1 style={{ fontSize: '24px', fontWeight: 600, color: 'var(--color-text)', margin: '0 0 4px 0' }}>Overview</h1>
-          <p style={{ fontSize: '14px', color: 'var(--color-text-muted)', margin: 0 }}>Good morning, {user?.profile?.firstName || 'Recruiter'}. Here's what needs your attention today.</p>
+          <p style={{ fontSize: '14px', color: 'var(--color-text-muted)', margin: 0 }}>Good morning, {user?.firstName || user?.profile?.firstName || 'Recruiter'}. Here's what needs your attention today.</p>
         </div>
         <div style={{ display: 'flex', gap: '12px' }}>
           <Link to="/recruiter/applications" className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '13px' }}>
@@ -107,6 +95,13 @@ export default function RecruiterDashboard() {
           </Link>
         </div>
       </div>
+
+      {error && (
+        <div style={{ padding: '16px 20px', backgroundColor: 'var(--color-error-bg)', color: 'var(--color-error)', borderRadius: 'var(--radius-md)', marginBottom: '24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>{error}</span>
+          <button onClick={fetchDashboardData} className="btn" style={{ padding: '4px 10px', fontSize: '12px', border: '1px solid currentColor', background: 'transparent', color: 'inherit' }}>Retry</button>
+        </div>
+      )}
       
       {/* KPI Row - Compact Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
@@ -181,7 +176,7 @@ export default function RecruiterDashboard() {
                         <span className="badge-compact" style={{ backgroundColor: getStageColor(app.status).bg, color: getStageColor(app.status).color }}>
                           {app.status?.replace('_', ' ')}
                         </span>
-                        <div className="list-item-meta">{new Date(app.appliedAt).toLocaleDateString()}</div>
+                        <div className="list-item-meta">{new Date(app.appliedAt || app.createdAt || new Date()).toLocaleDateString()}</div>
                       </div>
                     </div>
                   ))}
@@ -211,9 +206,9 @@ export default function RecruiterDashboard() {
                         <div className="list-item-subtitle">{interview.job?.title}</div>
                       </div>
                       <div className="list-item-side" style={{ alignItems: 'flex-end' }}>
-                        <div className="list-item-title" style={{ fontSize: '13px' }}>{new Date(interview.date).toLocaleDateString()}</div>
+                        <div className="list-item-title" style={{ fontSize: '13px' }}>{new Date(interview.date || interview.scheduledAt).toLocaleDateString()}</div>
                         <div className="list-item-meta" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Clock size={12} /> {new Date(interview.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          <Clock size={12} /> {new Date(interview.date || interview.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </div>
                     </div>
@@ -275,11 +270,11 @@ export default function RecruiterDashboard() {
                     <div key={job.id} className="list-item" onClick={() => navigate(`/recruiter/jobs/${job.id}`)}>
                       <div className="list-item-main">
                         <div className="list-item-title">{job.title}</div>
-                        <div className="list-item-meta">{job.location} • Posted {new Date(job.createdAt).toLocaleDateString()}</div>
+                        <div className="list-item-meta">{job.location} • Posted {new Date(job.createdAt || new Date()).toLocaleDateString()}</div>
                       </div>
                       <div className="list-item-side">
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text-secondary)', fontSize: '13px', fontWeight: 500 }}>
-                          <Users size={14} /> {job.applicantCount || 0}
+                          <Users size={14} /> {job.applicantCount || job.applicationCount || 0}
                         </div>
                       </div>
                     </div>

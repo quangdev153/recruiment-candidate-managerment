@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { recruiterService } from '../../services/recruiterService';
-import { interviewService } from '../../services/interviewService';
 import { Calendar, Clock, Video, Check, X, ChevronRight, Briefcase, FileText, Filter } from 'lucide-react';
 
 export default function RecruiterInterviews() {
   const [interviews, setInterviews] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [filter, setFilter] = useState('All');
 
   useEffect(() => {
@@ -15,20 +15,16 @@ export default function RecruiterInterviews() {
 
   const fetchInterviews = async () => {
     setLoading(true);
+    setError(null);
     try {
-      // Use centralized service instead of direct localStorage access
-      const ints = await interviewService.getAllInterviews();
-      
-      const apps = await recruiterService.getAllApplications();
-      const enriched = ints.map(i => {
-        const app = apps.find(a => a.jobId === i.jobId && (a.candidateId === i.candidateId || (a.candidate && a.candidate.id === i.candidateId))) || {};
-        return { ...i, application: app, candidate: app.candidate || {}, job: app.job || {} };
-      });
+      const data = await recruiterService.getInterviews();
+      const list = Array.isArray(data) ? data : [];
       // Sort by date ascending
-      enriched.sort((a, b) => new Date(a.date) - new Date(b.date));
-      setInterviews(enriched);
+      list.sort((a, b) => new Date(a.scheduledAt || a.date || 0) - new Date(b.scheduledAt || b.date || 0));
+      setInterviews(list);
     } catch (e) {
       console.error(e);
+      setError('Failed to load interviews.');
     } finally {
       setLoading(false);
     }
@@ -36,19 +32,23 @@ export default function RecruiterInterviews() {
 
   const markCompleted = async (id) => {
     try {
-      await interviewService.updateInterviewStatus(id, 'COMPLETED');
+      await recruiterService.updateInterviewStatus(id, 'COMPLETED');
       fetchInterviews();
     } catch (e) {
       console.error(e);
+      alert(e.message || 'Failed to complete interview');
     }
   };
 
   const cancelInterview = async (id) => {
+    const reason = window.prompt('Enter reason for cancellation (optional):', 'Cancelled by Recruiter');
+    if (reason === null) return; // user clicked Cancel on prompt
     try {
-      await interviewService.cancelInterview(id, 'Cancelled by Recruiter');
+      await recruiterService.updateInterviewStatus(id, 'CANCELLED', reason || 'Cancelled by Recruiter');
       fetchInterviews();
     } catch (e) {
       console.error(e);
+      alert(e.message || 'Failed to cancel interview');
     }
   };
 
@@ -68,6 +68,8 @@ export default function RecruiterInterviews() {
         ? { bg: 'var(--color-success-bg)', color: 'var(--color-success)' } 
         : { bg: 'var(--color-error-bg)', color: 'var(--color-error)' };
 
+    const interviewDate = new Date(interview.scheduledAt || interview.date || new Date());
+
     return (
       <div key={interview.id} className="interview-row" style={{ display: 'grid', gridTemplateColumns: '2fr 1.5fr 1.5fr 1fr auto', gap: '16px', padding: '16px 24px', borderBottom: '1px solid var(--color-border)', alignItems: 'center' }}>
         {/* Candidate & App */}
@@ -76,11 +78,11 @@ export default function RecruiterInterviews() {
             {candidateInitial}
           </div>
           <div style={{ minWidth: 0 }}>
-            <Link to={`/recruiter/candidates/${interview.candidate?.id || interview.candidateId}`} style={{ fontWeight: 600, color: 'var(--color-text)', fontSize: '14px', textDecoration: 'none', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} className="hover-text-primary">
+            <Link to={`/recruiter/candidates/${interview.candidateId || interview.candidate?.id}`} style={{ fontWeight: 600, color: 'var(--color-text)', fontSize: '14px', textDecoration: 'none', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} className="hover-text-primary">
               {interview.candidate?.firstName} {interview.candidate?.lastName}
             </Link>
-            {interview.application?.id && (
-              <Link to={`/recruiter/applications/${interview.application.id}`} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '2px', textDecoration: 'none' }} className="hover-text-primary">
+            {interview.applicationId && (
+              <Link to={`/recruiter/applications/${interview.applicationId || interview.application?.id}`} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '2px', textDecoration: 'none' }} className="hover-text-primary">
                 <FileText size={12} /> View Application
               </Link>
             )}
@@ -89,7 +91,7 @@ export default function RecruiterInterviews() {
 
         {/* Job */}
         <div style={{ minWidth: 0 }}>
-          <Link to={`/recruiter/jobs/${interview.job?.id || interview.jobId}`} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text-secondary)', fontSize: '14px', textDecoration: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} className="hover-text-primary">
+          <Link to={`/recruiter/jobs/${interview.jobId || interview.job?.id}`} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text-secondary)', fontSize: '14px', textDecoration: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} className="hover-text-primary">
             <Briefcase size={14} style={{ flexShrink: 0 }} /> 
             {interview.job?.title || 'Unknown Job'}
           </Link>
@@ -98,10 +100,10 @@ export default function RecruiterInterviews() {
         {/* Date & Time */}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--color-text-secondary)', marginBottom: '4px' }}>
-            <Calendar size={14} /> {new Date(interview.date).toLocaleDateString()}
+            <Calendar size={14} /> {interviewDate.toLocaleDateString()}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-            <Clock size={14} /> {new Date(interview.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            <Clock size={14} /> {interviewDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </div>
         </div>
 
@@ -112,14 +114,14 @@ export default function RecruiterInterviews() {
           </span>
           {!isPast && (
              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '6px' }}>
-               <Video size={11} /> Virtual Meeting
+               <Video size={11} /> {interview.type || 'ONLINE'}
              </div>
           )}
         </div>
 
         {/* Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'flex-end' }}>
-           {!isPast && (
+           {!isPast && interview.status === 'SCHEDULED' && (
              <>
                <button onClick={() => markCompleted(interview.id)} className="btn btn-ghost" style={{ color: 'var(--color-success)', padding: '6px', borderRadius: 'var(--radius-sm)' }} title="Mark Completed">
                  <Check size={16} />
@@ -140,7 +142,8 @@ export default function RecruiterInterviews() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '32px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            Recruiter Space <ChevronRight size={12} /> Interviews
+            <Link to="/recruiter/dashboard" style={{ color: 'inherit', textDecoration: 'none' }}>Recruiter Space</Link>
+            <ChevronRight size={12} /> Interviews
           </span>
         </div>
         <div>
@@ -148,6 +151,13 @@ export default function RecruiterInterviews() {
           <p style={{ margin: 0, fontSize: '15px', color: 'var(--color-text-muted)' }}>Manage scheduled meetings with candidates.</p>
         </div>
       </div>
+
+      {error && (
+        <div style={{ padding: '16px 20px', backgroundColor: 'var(--color-error-bg)', color: 'var(--color-error)', borderRadius: 'var(--radius-md)', marginBottom: '24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>{error}</span>
+          <button onClick={fetchInterviews} className="btn" style={{ padding: '4px 10px', fontSize: '12px', border: '1px solid currentColor', background: 'transparent', color: 'inherit' }}>Retry</button>
+        </div>
+      )}
 
       {/* Filters */}
       <div style={{ display: 'flex', gap: '16px', marginBottom: '24px', flexWrap: 'wrap' }}>

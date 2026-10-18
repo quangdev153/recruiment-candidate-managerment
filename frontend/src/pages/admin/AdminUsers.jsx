@@ -11,7 +11,7 @@ export default function AdminUsers() {
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [activeFilter, setActiveFilter] = useState('ALL');
 
   useEffect(() => {
     fetchUsers();
@@ -22,7 +22,7 @@ export default function AdminUsers() {
     setError(null);
     try {
       const data = await adminService.getUsers();
-      setUsers(data);
+      setUsers(Array.isArray(data) ? data : []);
     } catch (err) {
       setError('Failed to load users. Please try again.');
     }
@@ -32,21 +32,22 @@ export default function AdminUsers() {
   const toggleStatus = async (user) => {
     setError(null);
     try {
-      const newStatus = user.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-      await adminService.updateUserStatus(user.id, newStatus);
+      const nextIsActive = !user.isActive;
+      await adminService.updateUserStatus(user.id || user._id, nextIsActive);
       await fetchUsers(); // Refresh to ensure state is in sync
     } catch (e) {
       setError(e.message || 'Failed to update user status.');
     }
   };
 
-  const filteredUsers = users.filter(u => {
+  const filteredUsers = (users || []).filter(u => {
     const matchesSearch = (u.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (u.name || '').toLowerCase().includes(searchQuery.toLowerCase());
+                          (u.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          (`${u.firstName || ''} ${u.lastName || ''}`).toLowerCase().includes(searchQuery.toLowerCase());
     const matchesRole = roleFilter === 'ALL' || u.role === roleFilter;
-    const matchesStatus = statusFilter === 'ALL' || u.status === statusFilter;
+    const matchesActive = activeFilter === 'ALL' || (activeFilter === 'true' ? u.isActive === true : u.isActive === false);
     
-    return matchesSearch && matchesRole && matchesStatus;
+    return matchesSearch && matchesRole && matchesActive;
   });
 
   return (
@@ -92,12 +93,12 @@ export default function AdminUsers() {
         <select 
           className="admin-filter-input" 
           style={{ flex: '0 0 auto', width: '180px', paddingLeft: '16px', paddingRight: '16px', cursor: 'pointer' }}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          value={activeFilter}
+          onChange={(e) => setActiveFilter(e.target.value)}
         >
           <option value="ALL">All Status</option>
-          <option value="ACTIVE">Active</option>
-          <option value="INACTIVE">Inactive</option>
+          <option value="true">Active</option>
+          <option value="false">Inactive</option>
         </select>
       </div>
 
@@ -109,8 +110,8 @@ export default function AdminUsers() {
         </div>
       )}
 
-      {/* Table */}
-      <div style={{ backgroundColor: 'var(--color-card-bg)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)', overflowX: 'auto' }}>
+      {/* Table Container */}
+      <div style={{ backgroundColor: 'var(--color-card-bg)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
         {loading ? (
           <div style={{ padding: '48px', textAlign: 'center', color: 'var(--color-text-muted)' }}>Loading users...</div>
         ) : (
@@ -121,7 +122,7 @@ export default function AdminUsers() {
                 <th style={{ padding: '16px 24px', fontWeight: 600 }}>Email</th>
                 <th style={{ padding: '16px 24px', fontWeight: 600 }}>Role</th>
                 <th style={{ padding: '16px 24px', fontWeight: 600 }}>Status</th>
-                <th style={{ padding: '16px 24px', fontWeight: 600 }}>Company / Position</th>
+                <th style={{ padding: '16px 24px', fontWeight: 600 }}>Registered</th>
                 <th style={{ padding: '16px 24px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
@@ -133,9 +134,9 @@ export default function AdminUsers() {
                   </td>
                 </tr>
               ) : filteredUsers.map(u => (
-                <tr key={u.id} className="row-hover" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                <tr key={u.id || u._id} className="row-hover" style={{ borderBottom: '1px solid var(--color-border)' }}>
                   <td style={{ padding: '16px 24px', fontWeight: 500, color: 'var(--color-text)' }}>
-                    {u.name || 'N/A'}
+                    {u.name || (u.firstName ? `${u.firstName} ${u.lastName || ''}`.trim() : 'N/A')}
                   </td>
                   <td style={{ padding: '16px 24px', color: 'var(--color-text-secondary)' }}>
                     {u.email}
@@ -146,22 +147,22 @@ export default function AdminUsers() {
                     </span>
                   </td>
                   <td style={{ padding: '16px 24px' }}>
-                    <span className="badge" style={{ backgroundColor: u.status === 'ACTIVE' ? 'var(--color-success-bg)' : 'var(--color-error-bg)', color: u.status === 'ACTIVE' ? 'var(--color-success)' : 'var(--color-error)' }}>
-                      {u.status}
+                    <span className="badge" style={{ backgroundColor: u.isActive ? 'var(--color-success-bg)' : 'var(--color-error-bg)', color: u.isActive ? 'var(--color-success)' : 'var(--color-error)' }}>
+                      {u.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </td>
                   <td style={{ padding: '16px 24px', color: 'var(--color-text-muted)', fontSize: '14px' }}>
-                    {u.company || u.position || '-'}
+                    {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'N/A'}
                   </td>
                   <td style={{ padding: '16px 24px', textAlign: 'right' }}>
                     <button 
                       onClick={() => toggleStatus(u)} 
-                      className={u.status === 'ACTIVE' ? 'btn btn-secondary' : 'btn btn-primary'} 
+                      className={u.isActive ? 'btn btn-secondary' : 'btn btn-primary'} 
                       style={{ 
-                        ...(u.status === 'ACTIVE' ? { color: 'var(--color-error)', borderColor: 'var(--color-error-bg)', backgroundColor: 'var(--color-error-bg)' } : {})
+                        ...(u.isActive ? { color: 'var(--color-error)', borderColor: 'var(--color-error-bg)', backgroundColor: 'var(--color-error-bg)' } : {})
                       }}
                     >
-                      {u.status === 'ACTIVE' ? <><ShieldAlert size={16} /> Deactivate</> : <><Shield size={16} /> Activate</>}
+                      {u.isActive ? <><ShieldAlert size={16} /> Deactivate</> : <><Shield size={16} /> Activate</>}
                     </button>
                   </td>
                 </tr>
@@ -181,20 +182,18 @@ export default function AdminUsers() {
         }
 
         .admin-filter-input {
-          height: 42px;
-          border: 1px solid var(--color-border);
+          height: 44px;
           border-radius: var(--radius-md);
+          border: 1px solid var(--color-border);
           background-color: var(--color-card-bg);
-          color: var(--color-text);
           font-size: 14px;
+          color: var(--color-text);
+          box-shadow: var(--shadow-sm);
           outline: none;
-          transition: all 0.2s ease;
-          box-sizing: border-box;
         }
-        
+
         .admin-filter-input:focus {
           border-color: var(--color-primary);
-          box-shadow: 0 0 0 3px var(--color-primary-soft);
         }
 
         @media (max-width: 992px) {
@@ -206,10 +205,6 @@ export default function AdminUsers() {
         @media (max-width: 640px) {
           .admin-workspace {
             padding: 16px;
-          }
-          .admin-filter-input {
-            width: 100% !important;
-            flex: 1 1 100% !important;
           }
         }
       `}</style>

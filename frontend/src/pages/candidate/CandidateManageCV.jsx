@@ -1,82 +1,67 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../../context/AuthContext';
 import { candidateService } from '../../services/candidateService';
 import { Link } from 'react-router-dom';
 import { 
   FileText, UploadCloud, ChevronRight, Trash2, CheckCircle2 
 } from 'lucide-react';
-import { v4 as uuidv4 } from 'uuid';
 
 export default function CandidateManageCV() {
-  const { user } = useAuth();
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [cvs, setCvs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
-    fetchProfile();
+    fetchCVs();
   }, []);
 
-  const fetchProfile = async () => {
+  const fetchCVs = async () => {
     setLoading(true);
     try {
-      const data = await candidateService.getProfile(user.id);
-      setProfile(data);
-      
-      // Initialize CVs list. If cvs array exists, use it. 
-      // If not, but legacy single CV exists, migrate it to the array format.
-      let initialCvs = data?.cvs || [];
-      if (initialCvs.length === 0 && data?.cv) {
-        initialCvs = [{ ...data.cv, id: uuidv4(), isPrimary: true }];
-      }
-      setCvs(initialCvs);
+      const data = await candidateService.getCVs();
+      setCvs(Array.isArray(data) ? data : []);
     } catch (e) {
-      console.error(e);
+      console.error('Error fetching CVs:', e);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleFileUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
-    const newCv = {
-      id: uuidv4(),
-      filename: file.name,
-      type: file.type || 'application/pdf',
-      size: file.size,
-      uploadedAt: new Date().toISOString(),
-      isPrimary: cvs.length === 0 // Make primary if it's the first one
-    };
-
-    const updatedCvs = [newCv, ...cvs];
-    setCvs(updatedCvs);
-    const updatedProfile = await candidateService.updateCVsList(user.id, updatedCvs);
-    setProfile(updatedProfile);
+    setUploading(true);
+    try {
+      await candidateService.uploadCV(file);
+      await fetchCVs();
+    } catch (e) {
+      console.error('Error uploading CV:', e);
+      alert(e.message || 'Failed to upload CV');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
   };
 
   const handleSetPrimary = async (cvId) => {
-    const updatedCvs = cvs.map(cv => ({
-      ...cv,
-      isPrimary: cv.id === cvId
-    }));
-    setCvs(updatedCvs);
-    const updatedProfile = await candidateService.updateCVsList(user.id, updatedCvs);
-    setProfile(updatedProfile);
+    try {
+      await candidateService.setPrimaryCV(cvId);
+      await fetchCVs();
+    } catch (e) {
+      console.error('Error setting primary CV:', e);
+      alert(e.message || 'Failed to set primary CV');
+    }
   };
 
   const handleRemove = async (cvId) => {
-    const cvToRemove = cvs.find(c => c.id === cvId);
-    let updatedCvs = cvs.filter(c => c.id !== cvId);
-
-    // If we removed the primary, and there are others left, auto-assign primary
-    if (cvToRemove.isPrimary && updatedCvs.length > 0) {
-      updatedCvs[0].isPrimary = true;
+    if (!window.confirm('Are you sure you want to delete this CV?')) return;
+    try {
+      await candidateService.deleteCV(cvId);
+      await fetchCVs();
+    } catch (e) {
+      console.error('Error deleting CV:', e);
+      alert(e.message || 'Failed to delete CV');
     }
-
-    setCvs(updatedCvs);
-    const updatedProfile = await candidateService.updateCVsList(user.id, updatedCvs);
-    setProfile(updatedProfile);
   };
 
   const formatSize = (bytes) => {
@@ -86,7 +71,7 @@ export default function CandidateManageCV() {
     return `${(kb / 1024).toFixed(1)} MB`;
   };
 
-  if (loading) return <div className="dashboard-page" style={{ padding: '24px 32px', color: 'var(--color-text-muted)' }}>Loading...</div>;
+  if (loading) return <div className="dashboard-page" style={{ padding: '24px 32px', color: 'var(--color-text-muted)' }}>Loading resumes...</div>;
 
   return (
     <div className="dashboard-page" style={{ width: '100%', maxWidth: '100%' }}>
@@ -113,9 +98,15 @@ export default function CandidateManageCV() {
             </p>
           </div>
           <div>
-            <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-              <UploadCloud size={16} /> Upload CV
-              <input type="file" accept=".pdf,.doc,.docx" onChange={handleFileUpload} style={{ display: 'none' }} />
+            <label className="btn btn-primary" style={{ cursor: uploading ? 'not-allowed' : 'pointer', opacity: uploading ? 0.7 : 1 }}>
+              <UploadCloud size={16} /> {uploading ? 'Uploading...' : 'Upload CV'}
+              <input 
+                type="file" 
+                accept=".pdf,.doc,.docx" 
+                onChange={handleFileUpload} 
+                disabled={uploading} 
+                style={{ display: 'none' }} 
+              />
             </label>
           </div>
         </div>
@@ -146,7 +137,20 @@ export default function CandidateManageCV() {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   {cvs.map(cv => (
-                    <div key={cv.id} className="row-hover" style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '20px', border: '1px solid', borderColor: cv.isPrimary ? 'var(--color-accent-teal)' : 'var(--color-border)', borderRadius: 'var(--radius-md)', backgroundColor: cv.isPrimary ? 'var(--color-primary-soft)' : 'var(--color-bg)' }}>
+                    <div 
+                      key={cv.id} 
+                      className="row-hover" 
+                      style={{ 
+                        display: 'flex', 
+                        flexDirection: 'column', 
+                        gap: '16px', 
+                        padding: '20px', 
+                        border: '1px solid', 
+                        borderColor: cv.isPrimary ? 'var(--color-accent-teal)' : 'var(--color-border)', 
+                        borderRadius: 'var(--radius-md)', 
+                        backgroundColor: cv.isPrimary ? 'var(--color-primary-soft)' : 'var(--color-bg)' 
+                      }}
+                    >
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
                         
@@ -156,9 +160,9 @@ export default function CandidateManageCV() {
                             <FileText size={24} />
                           </div>
                           <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, gap: '4px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                               <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {cv.filename}
+                                {cv.fileName}
                               </span>
                               {cv.isPrimary && (
                                 <span className="badge" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)', display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 8px' }}>
@@ -168,7 +172,7 @@ export default function CandidateManageCV() {
                             </div>
                             <span style={{ fontSize: '13px', color: 'var(--color-text-muted)', display: 'flex', gap: '8px' }}>
                               <span>Uploaded {new Date(cv.uploadedAt).toLocaleDateString()}</span>
-                              {cv.size && <span>• {formatSize(cv.size)}</span>}
+                              {cv.fileSize > 0 && <span>• {formatSize(cv.fileSize)}</span>}
                             </span>
                           </div>
                         </div>

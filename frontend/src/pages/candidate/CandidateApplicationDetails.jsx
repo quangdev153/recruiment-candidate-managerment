@@ -1,63 +1,38 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { applicationService } from '../../services/applicationService';
-import { jobService } from '../../services/jobService';
-import { notificationService } from '../../services/notificationService';
-import { useAuth } from '../../context/AuthContext';
-import { Briefcase, Calendar, FileText, ArrowLeft, Clock, ChevronRight, Building, MapPin, MessageSquare, Info } from 'lucide-react';
-import Modal from '../../components/Modal';
+import { candidateService } from '../../services/candidateService';
+import { Calendar, FileText, Clock, ChevronRight, Building, MapPin, MessageSquare, Briefcase } from 'lucide-react';
 
 export default function CandidateApplicationDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
   
   const [app, setApp] = useState(null);
-  const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [withdrawModal, setWithdrawModal] = useState(false);
 
   useEffect(() => {
-    fetchData();
+    fetchApplicationDetails();
   }, [id]);
 
-  const fetchData = async () => {
+  const fetchApplicationDetails = async () => {
     setLoading(true);
     try {
-      const application = await applicationService.getApplicationDetails(id);
-      setApp(application);
-      
-      const jobData = await jobService.getJobById(application.jobId);
-      setJob(jobData);
+      const applicationData = await candidateService.getApplicationById(id);
+      setApp(applicationData);
     } catch (e) {
-      console.error(e);
-    }
-    setLoading(false);
-  };
-
-  const handleWithdraw = async (e) => {
-    e.preventDefault();
-    try {
-      await applicationService.withdrawApplication(id);
-      await notificationService.createNotification(
-        user.id,
-        'APPLICATION_STATUS_CHANGED',
-        'Application Withdrawn',
-        `You have withdrawn your application for ${job.title}`,
-        { relatedEntityId: id }
-      );
-      setWithdrawModal(false);
-      fetchData();
-    } catch (e) {
-      alert(e.message);
+      console.error('Error fetching application details:', e);
+    } finally {
+      setLoading(false);
     }
   };
 
   const getStatusColor = (status) => {
     switch(status) {
       case 'SUBMITTED': return { bg: 'var(--color-info-bg)', color: 'var(--color-info)' };
+      case 'UNDER_REVIEW': return { bg: 'var(--color-info-bg)', color: 'var(--color-info)' };
       case 'SHORTLISTED': return { bg: 'var(--color-indigo-bg)', color: 'var(--color-indigo)' };
       case 'INTERVIEW': return { bg: 'var(--color-warning-bg)', color: 'var(--color-warning)' };
+      case 'OFFER': return { bg: 'var(--color-success-bg)', color: 'var(--color-success)' };
       case 'HIRED': return { bg: 'var(--color-success-bg)', color: 'var(--color-success)' };
       case 'REJECTED': return { bg: 'var(--color-error-bg)', color: 'var(--color-error)' };
       case 'WITHDRAWN': return { bg: 'var(--color-bg)', color: 'var(--color-text-muted)' };
@@ -66,13 +41,19 @@ export default function CandidateApplicationDetails() {
   };
 
   const formatStatus = (status) => {
+    if (!status) return 'Submitted';
     return status.replace('_', ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
   };
 
   if (loading) return <div className="dashboard-page" style={{ padding: '24px 32px', color: 'var(--color-text-muted)' }}>Loading details...</div>;
-  if (!app) return <div className="dashboard-page" style={{ padding: '24px 32px' }}>Application not found</div>;
+  if (!app) return <div className="dashboard-page" style={{ padding: '24px 32px' }}>Application not found or access denied.</div>;
 
   const statusColors = getStatusColor(app.status);
+  const job = app.job || {};
+  const companyName = app.company || job.company?.name || (typeof job.company === 'string' ? job.company : '') || 'Company';
+  const historyList = Array.isArray(app.statusHistory) && app.statusHistory.length > 0
+    ? app.statusHistory
+    : (Array.isArray(app.history) ? app.history : []);
 
   return (
     <div className="dashboard-page" style={{ width: '100%', maxWidth: '100%' }}>
@@ -95,18 +76,18 @@ export default function CandidateApplicationDetails() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '24px' }}>
           <div style={{ display: 'flex', gap: '20px', alignItems: 'flex-start' }}>
             <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '24px', boxShadow: 'var(--shadow-sm)' }}>
-              {(job?.company || 'C').charAt(0).toUpperCase()}
+              {companyName.charAt(0).toUpperCase()}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <h1 style={{ fontSize: '24px', fontWeight: 600, margin: 0, color: 'var(--color-text)' }}>
-                {job?.title}
+                {job.title || 'Job Application'}
               </h1>
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginTop: '2px' }}>
                 <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 500 }}>
-                  <Building size={14} /> {job?.company}
+                  <Building size={14} /> {companyName}
                 </span>
                 <span style={{ fontSize: '13px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <MapPin size={14} /> {job?.location || 'Remote'}
+                  <MapPin size={14} /> {job.location || 'Remote'}
                 </span>
                 <span style={{ fontSize: '13px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Calendar size={14} /> Applied: {new Date(app.appliedAt).toLocaleDateString()}
@@ -131,55 +112,83 @@ export default function CandidateApplicationDetails() {
           {/* LEFT: MAIN CONTENT */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
             
-            {/* Application Progress */}
+            {/* Application Progress from statusHistory DTO */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '32px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <h2 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '24px', margin: '0 0 24px 0', color: 'var(--color-text)' }}>Application Progress</h2>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
-                {app.history?.map((h, i) => (
-                  <div key={i} style={{ display: 'flex', gap: '16px' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '24px' }}>
-                      <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: i === 0 ? 'var(--color-accent-teal)' : 'var(--color-border)', marginTop: '4px', border: '2px solid var(--color-card-bg)', outline: `2px solid ${i === 0 ? 'var(--color-accent-soft)' : 'transparent'}` }} />
-                      {i !== app.history.length - 1 && <div style={{ width: '2px', flex: 1, backgroundColor: 'var(--color-border)', margin: '4px 0' }} />}
-                    </div>
-                    <div style={{ paddingBottom: '24px', flex: 1 }}>
-                      <p style={{ margin: '0 0 4px 0', fontWeight: 600, color: 'var(--color-text)', fontSize: '14px' }}>{formatStatus(h.status)}</p>
-                      <p style={{ margin: '0 0 6px 0', fontSize: '14px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>{h.description}</p>
-                      <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <Clock size={12}/> {new Date(h.timestamp).toLocaleString()}
-                      </p>
-                    </div>
+              
+              {historyList.length === 0 ? (
+                <div style={{ display: 'flex', gap: '16px' }}>
+                  <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: 'var(--color-accent-teal)', marginTop: '4px' }} />
+                  <div>
+                    <p style={{ margin: '0 0 4px 0', fontWeight: 600, color: 'var(--color-text)', fontSize: '14px' }}>{formatStatus(app.status)}</p>
+                    <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                      Applied on {new Date(app.appliedAt).toLocaleDateString()}
+                    </p>
                   </div>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
+                  {historyList.map((h, i) => (
+                    <div key={i} style={{ display: 'flex', gap: '16px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '24px' }}>
+                        <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: i === historyList.length - 1 ? 'var(--color-accent-teal)' : 'var(--color-border)', marginTop: '4px', border: '2px solid var(--color-card-bg)', outline: `2px solid ${i === historyList.length - 1 ? 'var(--color-accent-soft)' : 'transparent'}` }} />
+                        {i !== historyList.length - 1 && <div style={{ width: '2px', flex: 1, backgroundColor: 'var(--color-border)', margin: '4px 0' }} />}
+                      </div>
+                      <div style={{ paddingBottom: '24px', flex: 1 }}>
+                        <p style={{ margin: '0 0 4px 0', fontWeight: 600, color: 'var(--color-text)', fontSize: '14px' }}>{formatStatus(h.toStatus || h.status)}</p>
+                        <p style={{ margin: '0 0 6px 0', fontSize: '14px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
+                          {h.note || h.description || `Status changed to ${formatStatus(h.toStatus || h.status)}`}
+                        </p>
+                        <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Clock size={12}/> {new Date(h.changedAt || h.timestamp || h.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Submitted Application */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '32px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <h2 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>Submitted Content</h2>
               
-              <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text-secondary)', margin: '0 0 12px 0' }}>Primary CV</h3>
+              <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text-secondary)', margin: '0 0 12px 0' }}>Submitted Resume / CV</h3>
               <div style={{ padding: '16px', backgroundColor: 'var(--color-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: '16px' }}>
-                <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-card-bg)', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow-sm)', flexShrink: 0 }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-card-bg)', color: 'var(--color-error)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow-sm)', flexShrink: 0 }}>
                   <FileText size={20} />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>{app.cvUrl || 'Candidate_Resume.pdf'}</span>
+                  <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>
+                    {app.submittedCvName || app.cvId?.fileName || 'Attached_Resume.pdf'}
+                  </span>
                   <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Attached at submission</span>
                 </div>
               </div>
 
-              {/* Mock Cover Letter section if we supported it */}
+              {app.coverLetter && (
+                <div style={{ marginTop: '24px' }}>
+                  <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text-secondary)', margin: '0 0 12px 0' }}>Cover Letter</h3>
+                  <div style={{ padding: '16px', backgroundColor: 'var(--color-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', fontSize: '14px', color: 'var(--color-text)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                    {app.coverLetter}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Job Information Summary */}
-            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '32px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '32px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <h3 style={{ fontSize: '15px', fontWeight: 600, margin: 0, color: 'var(--color-text)' }}>{job?.title}</h3>
-                <span style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>{job?.company} • {job?.location || 'Remote'} • {job?.type || 'Full-time'}</span>
+                <h3 style={{ fontSize: '15px', fontWeight: 600, margin: 0, color: 'var(--color-text)' }}>{job.title}</h3>
+                <span style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>
+                  {companyName} • {job.location || 'Remote'} • {job.employmentType || 'Full-time'}
+                </span>
               </div>
-              <Link to={`/candidate/jobs/${app.jobId}`} className="btn btn-secondary" style={{ textDecoration: 'none', fontSize: '13px', padding: '8px 16px' }}>
-                View Job
-              </Link>
+              {app.jobId && (
+                <Link to={`/candidate/jobs/${app.jobId?._id || app.jobId?.id || app.jobId}`} className="btn btn-secondary" style={{ textDecoration: 'none', fontSize: '13px', padding: '8px 16px' }}>
+                  View Job
+                </Link>
+              )}
             </div>
 
           </div>
@@ -205,9 +214,9 @@ export default function CandidateApplicationDetails() {
                 <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
                   The employer has decided not to move forward with this application. Thank you for your interest.
                 </p>
-              ) : app.status === 'HIRED' ? (
+              ) : app.status === 'HIRED' || app.status === 'OFFER' ? (
                 <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                  Congratulations! You have been hired for this position.
+                  Congratulations! You have received an update for this position.
                 </p>
               ) : (
                 <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
@@ -240,35 +249,10 @@ export default function CandidateApplicationDetails() {
               </div>
             </div>
 
-            {/* Withdraw Action */}
-            {['SUBMITTED', 'UNDER_REVIEW', 'SHORTLISTED'].includes(app.status) && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
-                <button 
-                  onClick={() => setWithdrawModal(true)} 
-                  className="btn-ghost" 
-                  style={{ color: 'var(--color-error)', fontSize: '13px', fontWeight: 500, padding: '8px 16px', border: 'none', background: 'transparent' }}
-                >
-                  Withdraw Application
-                </button>
-              </div>
-            )}
-
           </div>
 
         </div>
       </div>
-
-      <Modal isOpen={withdrawModal} onClose={() => setWithdrawModal(false)} title="Withdraw Application">
-        <form onSubmit={handleWithdraw}>
-          <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: 'var(--color-text)', lineHeight: 1.5 }}>
-            Are you sure you want to withdraw this application? This action cannot be undone, and you may not be able to reapply for this position.
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-            <button type="button" onClick={() => setWithdrawModal(false)} className="btn btn-ghost">Cancel</button>
-            <button type="submit" className="btn btn-primary" style={{ backgroundColor: 'var(--color-error)', color: '#fff' }}>Withdraw Application</button>
-          </div>
-        </form>
-      </Modal>
 
       <style>{`
         .app-detail-main-grid {

@@ -58,6 +58,7 @@ function AppRoutes() {
           <CandidateLayout />
         </ProtectedRoute>
       }>
+        <Route index element={<CandidateDashboard />} />
         <Route path="dashboard" element={<CandidateDashboard />} />
         <Route path="jobs" element={<CandidateJobs />} />
         <Route path="jobs/:id" element={<CandidateJobDetails />} />

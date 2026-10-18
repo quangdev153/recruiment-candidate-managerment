@@ -1,124 +1,175 @@
-import { mockJobs } from '../mocks/mockJobs';
+import { apiClient } from './api-client';
+import { candidateService } from './candidateService';
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Normalizes filter values from UI labels to backend uppercase enums
+ */
+function normalizeEmploymentType(val) {
+  if (!val) return '';
+  const s = String(val).toUpperCase().replace(/[\s-]+/g, '_');
+  if (s.includes('FULL')) return 'FULL_TIME';
+  if (s.includes('PART')) return 'PART_TIME';
+  if (s.includes('CONTRACT')) return 'CONTRACT';
+  if (s.includes('INTERN')) return 'INTERNSHIP';
+  return s;
+}
 
-const getSavedJobsIds = () => JSON.parse(localStorage.getItem('savedJobs') || '[]');
+function normalizeWorkplaceType(val) {
+  if (!val) return '';
+  const s = String(val).toUpperCase().replace(/[\s-]+/g, '_');
+  if (s.includes('REMOTE')) return 'REMOTE';
+  if (s.includes('SITE') || s.includes('OFFICE')) return 'ONSITE';
+  if (s.includes('HYBRID')) return 'HYBRID';
+  return s;
+}
 
-const getStoredJobs = () => {
-  const stored = localStorage.getItem('jobs');
-  if (!stored) {
-    localStorage.setItem('jobs', JSON.stringify(mockJobs));
-    return mockJobs;
-  }
-  return JSON.parse(stored);
-};
+function normalizeExperienceLevel(val) {
+  if (!val) return '';
+  const s = String(val).toUpperCase().replace(/[\s-]+/g, '_');
+  if (s.includes('ENTRY') || s.includes('JUNIOR')) return 'ENTRY_LEVEL';
+  if (s.includes('MID')) return 'MID_LEVEL';
+  if (s.includes('SENIOR')) return 'SENIOR';
+  if (s.includes('LEAD')) return 'LEAD';
+  return s;
+}
 
+/**
+ * Public Job Service
+ * Aligned with final backend endpoints under /api/jobs/*
+ */
 export const jobService = {
+  /**
+   * GET /api/jobs
+   */
   getJobs: async (filters = {}) => {
-    await delay(300);
-    const allJobs = getStoredJobs();
-    
-    // For Candidate searches, they might only see PUBLISHED unless specified otherwise
-    let jobs = [...allJobs];
-    if (filters.status) {
-        jobs = jobs.filter(j => j.status === filters.status);
-    }
-    
-    if (filters.keyword) {
-      const kw = filters.keyword.toLowerCase();
-      jobs = jobs.filter(j => 
-        (j.title && j.title.toLowerCase().includes(kw)) || 
-        (j.company && j.company.toLowerCase().includes(kw))
-      );
-    }
-    
-    if (filters.location) {
-      jobs = jobs.filter(j => j.location === filters.location);
-    }
+    try {
+      const params = new URLSearchParams();
 
-    if (filters.type) {
-      jobs = jobs.filter(j => j.type === filters.type);
-    }
-
-    if (filters.experienceLevel) {
-      jobs = jobs.filter(j => j.experienceLevel === filters.experienceLevel);
-    }
-
-    if (filters.minSalary) {
-      jobs = jobs.filter(j => j.salary && j.salary.max >= Number(filters.minSalary));
-    }
-
-    if (filters.skills && filters.skills.length > 0) {
-      jobs = jobs.filter(j => filters.skills.some(skill => j.skills && j.skills.includes(skill)));
-    }
-
-    if (filters.datePosted) {
-      const now = new Date();
-      let threshold;
-      switch (filters.datePosted) {
-        case 'Past 24 hours': threshold = new Date(now.getTime() - 24*60*60*1000); break;
-        case 'Past 3 days': threshold = new Date(now.getTime() - 3*24*60*60*1000); break;
-        case 'Past 7 days': threshold = new Date(now.getTime() - 7*24*60*60*1000); break;
-        case 'Past 30 days': threshold = new Date(now.getTime() - 30*24*60*60*1000); break;
-        default: threshold = null;
+      const searchVal = filters.search || filters.keyword || filters.query;
+      if (searchVal && searchVal.trim()) {
+        params.append('search', searchVal.trim());
       }
-      if (threshold) {
-        jobs = jobs.filter(j => new Date(j.postedAt) >= threshold);
+
+      if (filters.location && filters.location.trim()) {
+        params.append('location', filters.location.trim());
       }
+
+      if (filters.department && filters.department.trim()) {
+        params.append('department', filters.department.trim());
+      }
+
+      const empType = normalizeEmploymentType(filters.employmentType || filters.type);
+      if (empType) {
+        params.append('employmentType', empType);
+      }
+
+      const wpType = normalizeWorkplaceType(filters.workplaceType);
+      if (wpType) {
+        params.append('workplaceType', wpType);
+      }
+
+      const expLevel = normalizeExperienceLevel(filters.experienceLevel);
+      if (expLevel) {
+        params.append('experienceLevel', expLevel);
+      }
+
+      if (filters.page) params.append('page', filters.page);
+      if (filters.limit) params.append('limit', filters.limit);
+
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await apiClient.request(`/jobs${qs}`, { method: 'GET' });
+
+      const rawJobs = Array.isArray(res.data?.jobs)
+        ? res.data.jobs
+        : (Array.isArray(res.data) ? res.data : []);
+
+      const normalizedJobs = rawJobs.map((job) => ({
+        ...job,
+        id: job._id || job.id,
+        type: job.employmentType || 'FULL_TIME',
+        company: job.company?.name || (typeof job.company === 'string' ? job.company : 'Unknown Company'),
+        companyInfo: job.company,
+        postedAt: job.createdAt,
+      }));
+
+      // Attach pagination metadata onto array for components that inspect it
+      normalizedJobs.total = res.data?.total || normalizedJobs.length;
+      normalizedJobs.page = res.data?.page || 1;
+      normalizedJobs.limit = res.data?.limit || 20;
+      normalizedJobs.totalPages = res.data?.totalPages || 1;
+
+      return normalizedJobs;
+    } catch (error) {
+      console.error('Error fetching jobs:', error);
+      const empty = [];
+      empty.total = 0;
+      empty.page = 1;
+      empty.limit = 20;
+      empty.totalPages = 1;
+      return empty;
     }
-
-    return jobs;
-  },
-  
-  getJobById: async (id) => {
-    await delay(300);
-    const job = getStoredJobs().find(j => j.id === id);
-    if (!job) throw new Error('Job not found');
-    return job;
   },
 
+  /**
+   * GET /api/jobs/:jobId
+   */
+  getJobById: async (jobId) => {
+    try {
+      const res = await apiClient.request(`/jobs/${jobId}`, { method: 'GET' });
+      const job = res.data || {};
+      return {
+        ...job,
+        id: job._id || job.id,
+        type: job.employmentType || 'FULL_TIME',
+        company: job.company?.name || (typeof job.company === 'string' ? job.company : 'Unknown Company'),
+        companyInfo: job.company,
+        postedAt: job.createdAt,
+      };
+    } catch (error) {
+      console.error('Error fetching job details:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * POST /api/jobs/:jobId/applications
+   * Submits candidate application with { cvId, coverLetter }
+   */
+  applyToJob: async (jobId, { cvId, coverLetter = '' }) => {
+    try {
+      const res = await apiClient.request(`/jobs/${jobId}/applications`, {
+        method: 'POST',
+        body: JSON.stringify({
+          cvId,
+          coverLetter: coverLetter || '',
+        }),
+      });
+      return res.data;
+    } catch (error) {
+      console.error('Error applying to job:', error);
+      throw error;
+    }
+  },
+
+  // Saved Jobs delegation to candidateService
   getSavedJobs: async () => {
-    await delay(300);
-    const savedIds = getSavedJobsIds();
-    return getStoredJobs().filter(j => savedIds.includes(j.id));
+    return candidateService.getSavedJobs();
   },
 
   saveJob: async (jobId) => {
-    await delay(200);
-    const savedIds = getSavedJobsIds();
-    if (!savedIds.includes(jobId)) {
-      savedIds.push(jobId);
-      localStorage.setItem('savedJobs', JSON.stringify(savedIds));
-    }
+    return candidateService.saveJob(jobId);
   },
 
   unsaveJob: async (jobId) => {
-    await delay(200);
-    let savedIds = getSavedJobsIds();
-    savedIds = savedIds.filter(id => id !== jobId);
-    localStorage.setItem('savedJobs', JSON.stringify(savedIds));
+    return candidateService.removeSavedJob(jobId);
   },
 
-  isJobSaved: (jobId) => {
-    return getSavedJobsIds().includes(jobId);
-  },
-
-  createJob: async (newJob) => {
-    await delay(300);
-    const jobs = getStoredJobs();
-    jobs.push(newJob);
-    localStorage.setItem('jobs', JSON.stringify(jobs));
-  },
-
-  updateJob: async (id, updates) => {
-    await delay(300);
-    const jobs = getStoredJobs();
-    const idx = jobs.findIndex(j => j.id === id);
-    if (idx !== -1) {
-      jobs[idx] = { ...jobs[idx], ...updates, updatedAt: new Date().toISOString() };
-      localStorage.setItem('jobs', JSON.stringify(jobs));
-    } else {
-      throw new Error('Job not found');
+  isJobSaved: async (jobId) => {
+    try {
+      const savedJobs = await candidateService.getSavedJobs();
+      return savedJobs.some((s) => (s.id === jobId || s.jobId?._id === jobId || s.jobId === jobId));
+    } catch (e) {
+      return false;
     }
-  }
+  },
 };

@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { jobService } from '../../services/jobService';
-import { Search, MapPin, DollarSign, Bookmark, Filter, X, ChevronRight, Briefcase } from 'lucide-react';
+import { candidateService } from '../../services/candidateService';
+import { Search, MapPin, DollarSign, Bookmark, Filter, ChevronRight, Briefcase } from 'lucide-react';
 
 export default function CandidateJobs() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [savedJobIds, setSavedJobIds] = useState(new Set());
   const navigate = useNavigate();
 
   const [filters, setFilters] = useState({
@@ -15,21 +17,31 @@ export default function CandidateJobs() {
     experienceLevel: '',
   });
 
+  // Load candidate's saved job IDs for bookmark status
+  useEffect(() => {
+    candidateService.getSavedJobs().then(saved => {
+      const ids = new Set(saved.map(s => s.id || s.jobId?._id || s.jobId));
+      setSavedJobIds(ids);
+    }).catch(() => {});
+  }, []);
+
   const fetchJobs = useCallback(async () => {
     setLoading(true);
     try {
       const data = await jobService.getJobs(filters);
-      setJobs(data);
+      setJobs(Array.isArray(data) ? data : []);
     } catch (e) {
-      console.error(e);
+      console.error('Error fetching jobs:', e);
+      setJobs([]);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [filters]);
 
   useEffect(() => {
     const delayDebounceFn = setTimeout(() => {
       fetchJobs();
-    }, 500);
+    }, 400);
     return () => clearTimeout(delayDebounceFn);
   }, [filters, fetchJobs]);
 
@@ -40,6 +52,30 @@ export default function CandidateJobs() {
       type: '',
       experienceLevel: '',
     });
+  };
+
+  const handleToggleSave = async (e, jobId) => {
+    e.stopPropagation();
+    try {
+      if (savedJobIds.has(jobId)) {
+        await candidateService.removeSavedJob(jobId);
+        setSavedJobIds(prev => {
+          const next = new Set(prev);
+          next.delete(jobId);
+          return next;
+        });
+      } else {
+        await candidateService.saveJob(jobId);
+        setSavedJobIds(prev => new Set([...prev, jobId]));
+      }
+    } catch (err) {
+      console.error('Error toggling saved job:', err);
+    }
+  };
+
+  const formatEmploymentType = (type) => {
+    if (!type) return 'Full-time';
+    return type.replace('_', ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
   };
 
   return (
@@ -95,6 +131,7 @@ export default function CandidateJobs() {
               <option value="">Any Location</option>
               <option value="Hà Nội">Hà Nội</option>
               <option value="Hồ Chí Minh">Hồ Chí Minh</option>
+              <option value="Da Nang">Đà Nẵng</option>
               <option value="Remote">Remote</option>
             </select>
             
@@ -104,9 +141,10 @@ export default function CandidateJobs() {
               style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-card-bg)', fontSize: '13px', color: 'var(--color-text)', outline: 'none', cursor: 'pointer', boxShadow: 'var(--shadow-sm)' }}
             >
               <option value="">Any Type</option>
-              <option value="Full-time">Full-time</option>
-              <option value="Part-time">Part-time</option>
-              <option value="Contract">Contract</option>
+              <option value="FULL_TIME">Full-time</option>
+              <option value="PART_TIME">Part-time</option>
+              <option value="CONTRACT">Contract</option>
+              <option value="INTERNSHIP">Internship</option>
             </select>
 
             <select 
@@ -115,9 +153,10 @@ export default function CandidateJobs() {
               style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-card-bg)', fontSize: '13px', color: 'var(--color-text)', outline: 'none', cursor: 'pointer', boxShadow: 'var(--shadow-sm)' }}
             >
               <option value="">Any Experience</option>
-              <option value="Junior">Junior</option>
-              <option value="Mid-level">Mid-level</option>
-              <option value="Senior">Senior</option>
+              <option value="ENTRY_LEVEL">Junior / Entry</option>
+              <option value="MID_LEVEL">Mid-level</option>
+              <option value="SENIOR">Senior</option>
+              <option value="LEAD">Lead</option>
             </select>
 
             {(filters.keyword || filters.location || filters.type || filters.experienceLevel) && (
@@ -132,7 +171,7 @@ export default function CandidateJobs() {
           </div>
         </div>
 
-        {/* Results Grid - Matching Recommended Matches from Dashboard */}
+        {/* Results Grid */}
         {loading ? (
           <div className="jobs-grid" style={{ width: '100%' }}>
             {[1,2,3,4,5,6].map(i => (
@@ -148,54 +187,65 @@ export default function CandidateJobs() {
           </div>
         ) : (
           <div className="jobs-grid" style={{ width: '100%' }}>
-            {jobs.map(job => (
-              <div 
-                key={job.id} 
-                className="card-hover" 
-                onClick={() => navigate(`/candidate/jobs/${job.id}`)}
-                style={{ backgroundColor: 'var(--color-card-bg)', padding: '20px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, boxShadow: 'var(--shadow-sm)', cursor: 'pointer' }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                     <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '12px' }}>
-                       {job.company?.charAt(0) || 'C'}
-                     </div>
-                     <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{job.company || 'Unknown Company'}</span>
-                  </div>
-                  <button onClick={(e) => { e.stopPropagation(); /* Save job logic */ }} className="btn-ghost" style={{ padding: '4px', border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 'var(--radius-sm)', color: 'var(--color-text-muted)' }}>
-                    <Bookmark size={16} />
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <h3 style={{ fontSize: '15px', fontWeight: 600, margin: 0, color: 'var(--color-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{job.title}</h3>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
-                      <MapPin size={14} /> {job.location || 'Remote'}
+            {jobs.map(job => {
+              const isSaved = savedJobIds.has(job.id);
+              const companyName = job.company?.name || (typeof job.company === 'string' ? job.company : '') || 'Unknown Company';
+              return (
+                <div 
+                  key={job.id} 
+                  className="card-hover" 
+                  onClick={() => navigate(`/candidate/jobs/${job.id}`)}
+                  style={{ backgroundColor: 'var(--color-card-bg)', padding: '20px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, boxShadow: 'var(--shadow-sm)', cursor: 'pointer' }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                       <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '12px' }}>
+                         {companyName.charAt(0).toUpperCase()}
+                       </div>
+                       <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                         {companyName}
+                       </span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
-                      <Briefcase size={14} /> {job.type || 'Full-time'}
+                    <button 
+                      onClick={(e) => handleToggleSave(e, job.id)} 
+                      className="btn-ghost" 
+                      style={{ padding: '4px', border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 'var(--radius-sm)', color: isSaved ? 'var(--color-accent-teal)' : 'var(--color-text-muted)' }}
+                      title={isSaved ? 'Remove from saved' : 'Save job'}
+                    >
+                      <Bookmark size={16} fill={isSaved ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <h3 style={{ fontSize: '15px', fontWeight: 600, margin: 0, color: 'var(--color-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{job.title}</h3>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
+                        <MapPin size={14} /> {job.location || 'Remote'}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
+                        <Briefcase size={14} /> {formatEmploymentType(job.employmentType || job.type)}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--color-success)', fontWeight: 500, marginTop: '2px' }}>
+                      <DollarSign size={14} /> {job.salaryMin ? `${job.salaryMin.toLocaleString()} - ${job.salaryMax ? job.salaryMax.toLocaleString() : ''} ${job.currency || 'USD'}` : 'Competitive'}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--color-success)', fontWeight: 500, marginTop: '2px' }}>
-                    <DollarSign size={14} /> {job.salary?.min ? `$${job.salary.min.toLocaleString()} - $${job.salary.max.toLocaleString()}` : 'Competitive'}
+
+                  <div style={{ marginTop: 'auto', paddingTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                      Posted {job.createdAt ? new Date(job.createdAt).toLocaleDateString() : 'Recently'}
+                    </span>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); navigate(`/candidate/jobs/${job.id}`); }}
+                      className="btn btn-secondary" 
+                      style={{ padding: '6px 16px', fontSize: '13px' }}
+                    >
+                      View Details
+                    </button>
                   </div>
                 </div>
-
-                <div style={{ marginTop: 'auto', paddingTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
-                    Posted {job.postedAt ? new Date(job.postedAt).toLocaleDateString() : 'Recently'}
-                  </span>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); navigate(`/candidate/jobs/${job.id}`); }}
-                    className="btn btn-secondary" 
-                    style={{ padding: '6px 16px', fontSize: '13px' }}
-                  >
-                    View Details
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -4,7 +4,7 @@ import { candidateService } from '../../services/candidateService';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   User, Briefcase, GraduationCap, Code, 
-  ChevronRight, Save, X, Plus, Trash2 
+  ChevronRight, Save, X, Plus, Trash2, Globe
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -19,7 +19,15 @@ export default function CandidateEditProfile() {
 
   // Local state for editing
   const [formData, setFormData] = useState({
-    firstName: '', lastName: '', title: '', location: '', phone: '', summary: ''
+    firstName: '',
+    lastName: '',
+    headline: '',
+    location: '',
+    phone: '',
+    summary: '',
+    linkedIn: '',
+    github: '',
+    portfolio: '',
   });
   const [experiences, setExperiences] = useState([]);
   const [educations, setEducations] = useState([]);
@@ -33,24 +41,35 @@ export default function CandidateEditProfile() {
   const fetchProfile = async () => {
     setLoading(true);
     try {
-      const data = await candidateService.getProfile(user.id);
+      const data = await candidateService.getProfile();
       setProfile(data);
       
       setFormData({
         firstName: data?.firstName || '',
         lastName: data?.lastName || '',
-        title: data?.title || '',
+        headline: data?.headline || '',
         location: data?.location || '',
         phone: data?.phone || '',
         summary: data?.summary || '',
+        linkedIn: data?.linkedIn || '',
+        github: data?.github || '',
+        portfolio: data?.portfolio || '',
       });
-      setExperiences(data?.experiences || []);
-      setEducations(data?.educations || []);
-      setSkills(data?.skills || []);
+      setExperiences((data?.workExperiences || []).map(w => ({
+        ...w,
+        id: w._id || w.id || uuidv4(),
+      })));
+      setEducations((data?.educations || []).map(e => ({
+        ...e,
+        major: e.fieldOfStudy || e.major || '',
+        id: e._id || e.id || uuidv4(),
+      })));
+      setSkills(Array.isArray(data?.skills) ? data.skills : []);
     } catch (e) {
-      console.error(e);
+      console.error('Error loading candidate profile:', e);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -64,16 +83,40 @@ export default function CandidateEditProfile() {
     e.preventDefault();
     setSaving(true);
     try {
-      // Save info
-      await candidateService.updateProfileInfo(user.id, formData);
-      // Save arrays
-      await candidateService.updateSection(user.id, 'experiences', experiences);
-      await candidateService.updateSection(user.id, 'educations', educations);
-      await candidateService.updateSection(user.id, 'skills', skills);
-      
+      const payload = {
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
+        headline: formData.headline.trim(),
+        location: formData.location.trim(),
+        phone: formData.phone.trim(),
+        summary: formData.summary.trim(),
+        linkedIn: formData.linkedIn.trim(),
+        github: formData.github.trim(),
+        portfolio: formData.portfolio.trim(),
+        skills: skills.map(s => (typeof s === 'string' ? s.trim() : (s.name || String(s)).trim())).filter(Boolean),
+        educations: educations.map(edu => ({
+          school: edu.school.trim(),
+          degree: edu.degree.trim(),
+          fieldOfStudy: (edu.major || edu.fieldOfStudy || '').trim(),
+          startDate: edu.startDate || undefined,
+          endDate: edu.endDate || undefined,
+          current: Boolean(edu.current),
+        })),
+        workExperiences: experiences.map(exp => ({
+          company: exp.company.trim(),
+          position: exp.position.trim(),
+          description: (exp.description || '').trim(),
+          startDate: exp.startDate || undefined,
+          endDate: exp.endDate || undefined,
+          current: Boolean(exp.current),
+        })),
+      };
+
+      await candidateService.updateProfile(payload);
       navigate('/candidate/profile');
     } catch (e) {
-      console.error(e);
+      console.error('Error saving profile:', e);
+      alert(e.message || 'Failed to save profile');
       setSaving(false);
     }
   };
@@ -84,7 +127,7 @@ export default function CandidateEditProfile() {
 
   // --- Array Handlers ---
   const addExperience = () => {
-    setExperiences([{ id: uuidv4(), company: '', position: '', startDate: '', endDate: '' }, ...experiences]);
+    setExperiences([{ id: uuidv4(), company: '', position: '', description: '', startDate: '', endDate: '' }, ...experiences]);
   };
   const updateExperience = (id, field, value) => {
     setExperiences(experiences.map(exp => exp.id === id ? { ...exp, [field]: value } : exp));
@@ -140,58 +183,131 @@ export default function CandidateEditProfile() {
       </section>
 
       <div style={{ width: '100%', padding: '0 32px 48px', minWidth: 0 }}>
-        
         <div className="dashboard-main-grid" style={{ width: '100%', minWidth: 0 }}>
           
-          {/* LEFT / MAIN COLUMN */}
+          {/* MAIN EDIT FORM COLUMN */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
             
-            {/* Personal Info & About */}
+            {/* Personal Details */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <h2 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>
-                <User size={18} color="var(--color-text-secondary)" /> Personal Information
+                <User size={18} color="var(--color-text-secondary)" /> Personal Details
               </h2>
               
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: '200px' }}>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>First Name</label>
-                    <input type="text" className="input-soft" value={formData.firstName} onChange={(e) => setFormData({...formData, firstName: e.target.value})} required />
-                  </div>
-                  <div style={{ flex: 1, minWidth: '200px' }}>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Last Name</label>
-                    <input type="text" className="input-soft" value={formData.lastName} onChange={(e) => setFormData({...formData, lastName: e.target.value})} required />
-                  </div>
+              <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>First Name</label>
+                  <input 
+                    type="text" 
+                    className="input-soft" 
+                    value={formData.firstName} 
+                    onChange={e => setFormData({...formData, firstName: e.target.value})} 
+                    required 
+                  />
                 </div>
-
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: '200px' }}>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Professional Title</label>
-                    <input type="text" className="input-soft" value={formData.title} onChange={(e) => setFormData({...formData, title: e.target.value})} placeholder="e.g. Senior Frontend Developer" />
-                  </div>
-                  <div style={{ flex: 1, minWidth: '200px' }}>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Location</label>
-                    <input type="text" className="input-soft" value={formData.location} onChange={(e) => setFormData({...formData, location: e.target.value})} placeholder="e.g. New York, NY" />
-                  </div>
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Last Name</label>
+                  <input 
+                    type="text" 
+                    className="input-soft" 
+                    value={formData.lastName} 
+                    onChange={e => setFormData({...formData, lastName: e.target.value})} 
+                    required 
+                  />
                 </div>
+              </div>
 
-                <div>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Professional Headline</label>
+                <input 
+                  type="text" 
+                  className="input-soft" 
+                  placeholder="e.g. Senior Frontend Engineer" 
+                  value={formData.headline} 
+                  onChange={e => setFormData({...formData, headline: e.target.value})} 
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Location</label>
+                  <input 
+                    type="text" 
+                    className="input-soft" 
+                    placeholder="e.g. Hà Nội, Vietnam" 
+                    value={formData.location} 
+                    onChange={e => setFormData({...formData, location: e.target.value})} 
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: '200px' }}>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Phone Number</label>
-                  <input type="text" className="input-soft" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} placeholder="e.g. +1 555-0123" />
+                  <input 
+                    type="text" 
+                    className="input-soft" 
+                    placeholder="+84 ..." 
+                    value={formData.phone} 
+                    onChange={e => setFormData({...formData, phone: e.target.value})} 
+                  />
                 </div>
+              </div>
 
-                <div style={{ marginTop: '8px' }}>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Professional Summary</label>
-                  <textarea className="input-soft" value={formData.summary} onChange={(e) => setFormData({...formData, summary: e.target.value})} rows={4} style={{ height: 'auto', paddingTop: '12px' }} placeholder="Briefly describe your expertise and goals..." />
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Professional Summary</label>
+                <textarea 
+                  rows={4} 
+                  className="input-soft" 
+                  placeholder="Highlight your career achievements and key skillsets..." 
+                  value={formData.summary} 
+                  onChange={e => setFormData({...formData, summary: e.target.value})} 
+                />
+              </div>
+            </div>
+
+            {/* Online Links */}
+            <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
+              <h2 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 20px 0', color: 'var(--color-text)' }}>
+                <Globe size={18} color="var(--color-text-secondary)" /> Online Links
+              </h2>
+              
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>LinkedIn Profile URL</label>
+                  <input 
+                    type="text" 
+                    className="input-soft" 
+                    placeholder="https://linkedin.com/in/..." 
+                    value={formData.linkedIn} 
+                    onChange={e => setFormData({...formData, linkedIn: e.target.value})} 
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>GitHub Profile URL</label>
+                  <input 
+                    type="text" 
+                    className="input-soft" 
+                    placeholder="https://github.com/..." 
+                    value={formData.github} 
+                    onChange={e => setFormData({...formData, github: e.target.value})} 
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Portfolio Website URL</label>
+                  <input 
+                    type="text" 
+                    className="input-soft" 
+                    placeholder="https://myportfolio.dev" 
+                    value={formData.portfolio} 
+                    onChange={e => setFormData({...formData, portfolio: e.target.value})} 
+                  />
                 </div>
               </div>
             </div>
 
-            {/* Experience */}
+            {/* Work Experience */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                 <h2 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: 0, color: 'var(--color-text)' }}>
-                  <Briefcase size={18} color="var(--color-text-secondary)" /> Experience
+                  <Briefcase size={18} color="var(--color-text-secondary)" /> Work Experience
                 </h2>
                 <button type="button" onClick={addExperience} className="btn btn-ghost" style={{ height: '32px', color: 'var(--color-accent-teal)' }}>
                   <Plus size={16} /> Add Experience
@@ -225,13 +341,18 @@ export default function CandidateEditProfile() {
                       
                       <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
                         <div style={{ flex: 1, minWidth: '150px' }}>
-                          <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Start Year</label>
-                          <input type="text" className="input-soft" value={exp.startDate} onChange={e => updateExperience(exp.id, 'startDate', e.target.value)} required />
+                          <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Start Date</label>
+                          <input type="text" placeholder="YYYY-MM or YYYY" className="input-soft" value={exp.startDate || ''} onChange={e => updateExperience(exp.id, 'startDate', e.target.value)} />
                         </div>
                         <div style={{ flex: 1, minWidth: '150px' }}>
-                          <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>End Year (or Present)</label>
-                          <input type="text" className="input-soft" value={exp.endDate} onChange={e => updateExperience(exp.id, 'endDate', e.target.value)} />
+                          <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>End Date (or Present)</label>
+                          <input type="text" placeholder="YYYY-MM or Present" className="input-soft" value={exp.endDate || ''} onChange={e => updateExperience(exp.id, 'endDate', e.target.value)} />
                         </div>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Description</label>
+                        <textarea rows={2} className="input-soft" value={exp.description || ''} onChange={e => updateExperience(exp.id, 'description', e.target.value)} />
                       </div>
 
                     </div>
@@ -267,7 +388,7 @@ export default function CandidateEditProfile() {
 
                       <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
                         <div style={{ flex: 1, minWidth: '100%' }}>
-                          <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Institution</label>
+                          <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Institution / University</label>
                           <input type="text" className="input-soft" value={edu.school} onChange={e => updateEducation(edu.id, 'school', e.target.value)} required />
                         </div>
                         <div style={{ flex: 1, minWidth: '200px' }}>
@@ -283,11 +404,11 @@ export default function CandidateEditProfile() {
                       <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
                         <div style={{ flex: 1, minWidth: '150px' }}>
                           <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>Start Year</label>
-                          <input type="text" className="input-soft" value={edu.startDate} onChange={e => updateEducation(edu.id, 'startDate', e.target.value)} required />
+                          <input type="text" placeholder="YYYY" className="input-soft" value={edu.startDate || ''} onChange={e => updateEducation(edu.id, 'startDate', e.target.value)} />
                         </div>
                         <div style={{ flex: 1, minWidth: '150px' }}>
                           <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>End Year</label>
-                          <input type="text" className="input-soft" value={edu.endDate} onChange={e => updateEducation(edu.id, 'endDate', e.target.value)} required />
+                          <input type="text" placeholder="YYYY" className="input-soft" value={edu.endDate || ''} onChange={e => updateEducation(edu.id, 'endDate', e.target.value)} />
                         </div>
                       </div>
 
@@ -307,7 +428,7 @@ export default function CandidateEditProfile() {
                 <input 
                   type="text" 
                   className="input-soft" 
-                  placeholder="e.g. React, UX Design" 
+                  placeholder="e.g. React, Node.js, Python" 
                   value={newSkill}
                   onChange={(e) => setNewSkill(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }}
@@ -321,8 +442,8 @@ export default function CandidateEditProfile() {
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {skills.map((skill, idx) => (
                     <div key={idx} className="badge" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text-secondary)', fontSize: '13px', padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {skill}
-                      <button type="button" onClick={() => removeSkill(skill)} className="btn-ghost" style={{ border: 'none', padding: 0, display: 'flex', alignItems: 'center', color: 'var(--color-text-muted)' }}>
+                      {typeof skill === 'string' ? skill : (skill.name || String(skill))}
+                      <button type="button" onClick={() => removeSkill(skill)} className="btn-ghost" style={{ border: 'none', padding: 0, display: 'flex', alignItems: 'center', color: 'var(--color-text-muted)', cursor: 'pointer' }}>
                         <X size={14} />
                       </button>
                     </div>

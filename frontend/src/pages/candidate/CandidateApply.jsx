@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { jobService } from '../../services/jobService';
-import { applicationService } from '../../services/applicationService';
 import { candidateService } from '../../services/candidateService';
 import { useAuth } from '../../context/AuthContext';
-import { ChevronRight, CheckCircle, FileText, User, MapPin, Building, Briefcase } from 'lucide-react';
+import { ChevronRight, CheckCircle, FileText, Building, MapPin, Briefcase } from 'lucide-react';
 
 export default function CandidateApply() {
   const { jobId } = useParams();
@@ -13,6 +12,8 @@ export default function CandidateApply() {
   
   const [job, setJob] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [cvs, setCvs] = useState([]);
+  const [selectedCvId, setSelectedCvId] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [applied, setApplied] = useState(false);
@@ -24,36 +25,55 @@ export default function CandidateApply() {
 
   const fetchData = async () => {
     try {
-      const jobData = await jobService.getJobById(jobId);
+      const [jobData, profileData, cvsData] = await Promise.all([
+        jobService.getJobById(jobId),
+        candidateService.getProfile().catch(() => null),
+        candidateService.getCVs().catch(() => []),
+      ]);
+
       setJob(jobData);
-      
-      const profileData = await candidateService.getProfile(user.id);
       setProfile(profileData);
+      
+      const cvList = Array.isArray(cvsData) ? cvsData : [];
+      setCvs(cvList);
+
+      // Prefer primary CV by default
+      const primaryCv = cvList.find(c => c.isPrimary) || cvList[0];
+      if (primaryCv) {
+        setSelectedCvId(primaryCv.id);
+      }
     } catch (e) {
-      console.error(e);
+      console.error('Error fetching application requirements:', e);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!profile?.cv) {
-      alert('Please upload a CV in your profile before applying.');
+    if (!selectedCvId) {
+      alert('Please select or upload a CV before applying.');
       return;
     }
     
     setSubmitting(true);
     try {
-      // In a real app, we might send coverLetter as well
-      await applicationService.applyForJob(user.id, jobId, profile.cv);
+      await jobService.applyToJob(jobId, {
+        cvId: selectedCvId,
+        coverLetter: coverLetter.trim(),
+      });
       setApplied(true);
     } catch (e) {
-      alert(e.message);
+      console.error('Error submitting application:', e);
+      alert(e.message || 'Failed to submit application');
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
 
   if (loading) return <div className="dashboard-page" style={{ padding: '24px 32px', color: 'var(--color-text-muted)' }}>Loading...</div>;
+
+  const companyName = job?.company?.name || (typeof job?.company === 'string' ? job?.company : '') || 'Company';
 
   if (applied) {
     return (
@@ -64,7 +84,7 @@ export default function CandidateApply() {
           </div>
           <h1 style={{ fontSize: '24px', fontWeight: 600, color: 'var(--color-text)', margin: '0 0 12px 0' }}>Application Submitted</h1>
           <p style={{ color: 'var(--color-text-secondary)', marginBottom: '32px', lineHeight: 1.5, fontSize: '15px' }}>
-            Your application for <strong>{job?.title}</strong> at <strong>{job?.company}</strong> has been successfully received.
+            Your application for <strong>{job?.title}</strong> at <strong>{companyName}</strong> has been successfully received.
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <button onClick={() => navigate('/candidate/applications')} className="btn btn-primary" style={{ height: '44px' }}>
@@ -128,44 +148,93 @@ export default function CandidateApply() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', backgroundColor: 'var(--color-bg)', padding: '16px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }}>
                   <div>
                     <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Full Name</span>
-                    <p style={{ margin: '2px 0 0', fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>{profile?.firstName} {profile?.lastName}</p>
+                    <p style={{ margin: '2px 0 0', fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>
+                      {profile ? `${profile.firstName || ''} ${profile.lastName || ''}`.trim() : 'Candidate'}
+                    </p>
                   </div>
                   <div>
                     <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Email</span>
-                    <p style={{ margin: '2px 0 0', fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>{user?.email}</p>
+                    <p style={{ margin: '2px 0 0', fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>
+                      {profile?.email || user?.email}
+                    </p>
                   </div>
                   <div>
                     <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Location</span>
-                    <p style={{ margin: '2px 0 0', fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>{profile?.location || 'Not specified'}</p>
+                    <p style={{ margin: '2px 0 0', fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>
+                      {profile?.location || 'Not specified'}
+                    </p>
                   </div>
                 </div>
               </div>
 
               <div style={{ width: '100%', height: '1px', backgroundColor: 'var(--color-border)' }}></div>
 
-              {/* 2. CV / Resume */}
+              {/* 2. CV / Resume Selection */}
               <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 16px 0', color: 'var(--color-text)' }}>
-                  Resume / CV
-                </h2>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                  <h2 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: 0, color: 'var(--color-text)' }}>
+                    Resume / CV
+                  </h2>
+                  <Link to="/candidate/profile/cv" style={{ fontSize: '13px', color: 'var(--color-accent-teal)', textDecoration: 'none', fontWeight: 500 }}>
+                    Manage CVs
+                  </Link>
+                </div>
                 
-                {profile?.cv ? (
-                  <div style={{ padding: '16px', backgroundColor: 'var(--color-primary-soft)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-card-bg)', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow-sm)', flexShrink: 0 }}>
-                        <FileText size={20} />
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>{profile.cv.filename}</span>
-                        <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Primary CV • Uploaded {new Date(profile.cv.uploadedAt).toLocaleDateString()}</span>
-                      </div>
-                    </div>
-                    <CheckCircle size={20} color="var(--color-success)" style={{ flexShrink: 0 }} />
+                {cvs.length === 0 ? (
+                  <div style={{ padding: '24px', textAlign: 'center', border: '1px dashed var(--color-error)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-error-bg)' }}>
+                    <p style={{ color: 'var(--color-error)', margin: '0 0 12px 0', fontWeight: 500, fontSize: '14px' }}>
+                      No CV found. A resume is required to apply.
+                    </p>
+                    <button onClick={() => navigate('/candidate/profile/cv')} className="btn btn-secondary">
+                      Upload CV in Manage CVs
+                    </button>
                   </div>
                 ) : (
-                  <div style={{ padding: '24px', textAlign: 'center', border: '1px dashed var(--color-error)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-error-bg)' }}>
-                    <p style={{ color: 'var(--color-error)', margin: '0 0 12px 0', fontWeight: 500, fontSize: '14px' }}>No Primary CV found. A resume is required.</p>
-                    <button onClick={() => navigate('/candidate/profile')} className="btn btn-secondary">Upload CV in Profile</button>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {cvs.map(cv => {
+                      const isSelected = selectedCvId === cv.id;
+                      return (
+                        <div 
+                          key={cv.id} 
+                          onClick={() => setSelectedCvId(cv.id)}
+                          style={{ 
+                            padding: '16px', 
+                            backgroundColor: isSelected ? 'var(--color-primary-soft)' : 'var(--color-bg)', 
+                            borderRadius: 'var(--radius-md)', 
+                            border: `1px solid ${isSelected ? 'var(--color-accent-teal)' : 'var(--color-border)'}`, 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            justifyContent: 'space-between', 
+                            gap: '16px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-card-bg)', color: 'var(--color-error)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow-sm)', flexShrink: 0 }}>
+                              <FileText size={20} />
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--color-text)' }}>
+                                  {cv.fileName}
+                                </span>
+                                {cv.isPrimary && (
+                                  <span className="badge" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)', fontSize: '11px', padding: '1px 6px' }}>
+                                    Primary CV
+                                  </span>
+                                )}
+                              </div>
+                              <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                                Uploaded {new Date(cv.uploadedAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                          </div>
+                          <div style={{ width: '20px', height: '20px', borderRadius: '50%', border: `2px solid ${isSelected ? 'var(--color-accent-teal)' : 'var(--color-border)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            {isSelected && <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: 'var(--color-accent-teal)' }} />}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -205,6 +274,7 @@ export default function CandidateApply() {
             {/* Actions Panel */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', alignItems: 'center' }}>
               <button 
+                type="button"
                 onClick={() => navigate(`/candidate/jobs/${jobId}`)}
                 className="btn btn-ghost"
                 style={{ padding: '12px 24px', fontSize: '14px', fontWeight: 500 }}
@@ -213,13 +283,14 @@ export default function CandidateApply() {
                 Cancel
               </button>
               <button 
+                type="button"
                 onClick={handleSubmit}
-                disabled={submitting || !profile?.cv}
+                disabled={submitting || !selectedCvId}
                 className="btn btn-primary"
                 style={{ 
                   padding: '12px 32px',
                   fontSize: '15px',
-                  opacity: (!submitting && profile?.cv) ? 1 : 0.6,
+                  opacity: (!submitting && selectedCvId) ? 1 : 0.6,
                   height: '44px'
                 }}
               >
@@ -238,11 +309,11 @@ export default function CandidateApply() {
               
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '18px' }}>
-                  {job?.company?.charAt(0) || 'C'}
+                  {companyName.charAt(0).toUpperCase()}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{job?.title}</span>
-                  <span style={{ fontSize: '13px', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}><Building size={12} /> {job?.company}</span>
+                  <span style={{ fontSize: '13px', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}><Building size={12} /> {companyName}</span>
                 </div>
               </div>
 
@@ -251,7 +322,7 @@ export default function CandidateApply() {
                   <MapPin size={14} /> {job?.location || 'Remote'}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: 'var(--color-text-muted)' }}>
-                  <Briefcase size={14} /> {job?.type || 'Full-time'}
+                  <Briefcase size={14} /> {job?.employmentType || job?.type || 'Full-time'}
                 </div>
               </div>
             </div>
@@ -264,11 +335,11 @@ export default function CandidateApply() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: 'var(--color-text)' }}>
                   <CheckCircle size={16} color="var(--color-success)" /> Profile Complete
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: profile?.cv ? 'var(--color-text)' : 'var(--color-error)' }}>
-                  <CheckCircle size={16} color={profile?.cv ? 'var(--color-success)' : 'var(--color-border)'} /> Resume / CV Attached
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: selectedCvId ? 'var(--color-text)' : 'var(--color-error)' }}>
+                  <CheckCircle size={16} color={selectedCvId ? 'var(--color-success)' : 'var(--color-border)'} /> Resume / CV Selected
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: 'var(--color-text)' }}>
-                  <CheckCircle size={16} color={coverLetter.length > 0 ? 'var(--color-success)' : 'var(--color-border)'} /> Cover Letter (Optional)
+                  <CheckCircle size={16} color={coverLetter.trim().length > 0 ? 'var(--color-success)' : 'var(--color-border)'} /> Cover Letter (Optional)
                 </div>
               </div>
             </div>

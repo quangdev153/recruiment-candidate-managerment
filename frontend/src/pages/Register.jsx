@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { authService } from '../services/authService';
+import { useAuth } from '../context/AuthContext';
 import { Eye, EyeOff, Lock, Mail, User, Phone, Briefcase, AlertCircle } from 'lucide-react';
 import '../index.css';
 
@@ -19,6 +19,7 @@ export default function Register() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   
+  const { register } = useAuth();
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -43,7 +44,7 @@ export default function Register() {
     setLoading(true);
     
     try {
-      await authService.registerCandidate(formData);
+      await register(formData);
       navigate('/candidate/dashboard'); // Auto-login behavior fits the architecture
     } catch (err) {
       setError(err.message || 'Registration failed. Please try again.');

@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { recruiterService } from '../../services/recruiterService';
-import { jobService } from '../../services/jobService';
 import { Briefcase, Eye, ChevronRight, Search, Filter, Mail, User } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 
@@ -42,13 +41,13 @@ export default function RecruiterApplications() {
     setError(null);
     try {
       const [appsData, jobsData] = await Promise.all([
-        recruiterService.getAllApplications(),
-        jobService.getJobs()
+        recruiterService.getApplications(),
+        recruiterService.getJobs()
       ]);
-      // Sort by date newest first
-      const sorted = appsData.sort((a, b) => new Date(b.createdAt || b.appliedAt || 0) - new Date(a.createdAt || a.appliedAt || 0));
+      const safeApps = Array.isArray(appsData) ? appsData : [];
+      const sorted = [...safeApps].sort((a, b) => new Date(b.appliedAt || b.createdAt || 0) - new Date(a.appliedAt || a.createdAt || 0));
       setApplications(sorted);
-      setJobs(jobsData);
+      setJobs(Array.isArray(jobsData) ? jobsData : []);
     } catch (e) {
       console.error(e);
       setError('Failed to load applications. Please try again.');
@@ -62,7 +61,7 @@ export default function RecruiterApplications() {
   // Apply filters
   let filteredApps = applications;
   if (jobFilter !== 'All') {
-    filteredApps = filteredApps.filter(a => a.jobId === jobFilter);
+    filteredApps = filteredApps.filter(a => a.jobId === jobFilter || a.job?.id === jobFilter);
   }
   if (statusFilter !== 'All') {
     filteredApps = filteredApps.filter(a => a.status === statusFilter);
@@ -82,7 +81,8 @@ export default function RecruiterApplications() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '32px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            Recruiter Space <ChevronRight size={12} /> Applications
+            <Link to="/recruiter/dashboard" style={{ color: 'inherit', textDecoration: 'none' }}>Recruiter Space</Link>
+            <ChevronRight size={12} /> Applications
           </span>
         </div>
         <div>
@@ -169,7 +169,7 @@ export default function RecruiterApplications() {
                   
                   return (
                     <div 
-                      key={app.id}
+                      key={app.id} 
                       className="app-row"
                       onClick={() => navigate(`/recruiter/applications/${app.id}`)}
                       style={{ 
@@ -228,7 +228,7 @@ export default function RecruiterApplications() {
 
                       {/* Date */}
                       <div style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
-                        {new Date(app.createdAt || app.appliedAt || new Date()).toLocaleDateString()}
+                        {new Date(app.appliedAt || app.createdAt || new Date()).toLocaleDateString()}
                       </div>
 
                       {/* Actions */}

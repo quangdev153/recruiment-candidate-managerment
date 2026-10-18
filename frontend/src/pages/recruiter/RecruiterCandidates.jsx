@@ -6,17 +6,36 @@ import { Link, useNavigate } from 'react-router-dom';
 export default function RecruiterCandidates() {
   const [candidates, setCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [search, setSearch] = useState('');
   const navigate = useNavigate();
 
   useEffect(() => {
-    recruiterService.getAllApplications().then(data => {
-      const unique = Array.from(new Map(data.map(app => [app.candidateId, app.candidate])).values());
-      setCandidates(unique);
-      setLoading(false);
-    });
+    fetchCandidates();
   }, []);
 
+  const fetchCandidates = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await recruiterService.getCandidates();
+      setCandidates(Array.isArray(data) ? data : []);
+    } catch (e) {
+      console.error(e);
+      setError('Failed to load candidate database.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   if (loading) return <div style={{ padding: '24px', color: 'var(--color-text-muted)' }}>Loading candidates...</div>;
+
+  const filteredCandidates = search.trim()
+    ? candidates.filter(c => {
+        const fullName = `${c.firstName || ''} ${c.lastName || ''}`.toLowerCase();
+        return fullName.includes(search.toLowerCase()) || (c.email && c.email.toLowerCase().includes(search.toLowerCase())) || (c.headline && c.headline.toLowerCase().includes(search.toLowerCase()));
+      })
+    : candidates;
 
   return (
     <div className="recruiter-workspace">
@@ -28,13 +47,30 @@ export default function RecruiterCandidates() {
             Candidates
           </span>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           <div>
             <h1 style={{ fontSize: '28px', fontWeight: 600, color: 'var(--color-text)', margin: '0 0 8px 0' }}>Candidate Database</h1>
             <p style={{ margin: 0, fontSize: '15px', color: 'var(--color-text-muted)' }}>View and manage all candidates in your system.</p>
           </div>
+          <div style={{ display: 'flex', alignItems: 'center', backgroundColor: 'var(--color-card-bg)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '0 12px', minWidth: '260px' }}>
+            <Search size={16} color="var(--color-text-muted)" />
+            <input 
+              type="text" 
+              placeholder="Search by name, email, or role..." 
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ border: 'none', background: 'transparent', padding: '10px 12px', width: '100%', outline: 'none', fontSize: '14px', color: 'var(--color-text)' }}
+            />
+          </div>
         </div>
       </div>
+
+      {error && (
+        <div style={{ padding: '16px 20px', backgroundColor: 'var(--color-error-bg)', color: 'var(--color-error)', borderRadius: 'var(--radius-md)', marginBottom: '24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>{error}</span>
+          <button onClick={fetchCandidates} className="btn" style={{ padding: '4px 10px', fontSize: '12px', border: '1px solid currentColor', background: 'transparent', color: 'inherit' }}>Retry</button>
+        </div>
+      )}
       
       <div style={{ backgroundColor: 'var(--color-card-bg)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
@@ -47,13 +83,13 @@ export default function RecruiterCandidates() {
             </tr>
           </thead>
           <tbody>
-            {candidates.length === 0 ? (
+            {filteredCandidates.length === 0 ? (
               <tr>
                 <td colSpan="4" style={{ padding: '32px', textAlign: 'center', color: 'var(--color-text-muted)' }}>
                   No candidates found.
                 </td>
               </tr>
-            ) : candidates.map(candidate => (
+            ) : filteredCandidates.map(candidate => (
               <tr key={candidate.id} className="row-hover" style={{ borderBottom: '1px solid var(--color-border)', cursor: 'pointer' }} onClick={() => navigate(`/recruiter/candidates/${candidate.id}`)}>
                 <td style={{ padding: '16px 24px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -62,6 +98,9 @@ export default function RecruiterCandidates() {
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                       <span style={{ fontWeight: 600, color: 'var(--color-text)', fontSize: '15px' }}>{candidate.firstName} {candidate.lastName}</span>
+                      {candidate.headline && (
+                        <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '2px' }}>{candidate.headline}</span>
+                      )}
                     </div>
                   </div>
                 </td>
@@ -89,6 +128,10 @@ export default function RecruiterCandidates() {
           margin: 0 auto;
           padding: 32px 40px;
           box-sizing: border-box;
+        }
+
+        .row-hover:hover {
+          background-color: var(--color-primary-soft);
         }
 
         @media (max-width: 992px) {

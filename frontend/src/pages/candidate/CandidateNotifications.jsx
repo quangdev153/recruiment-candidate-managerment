@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { notificationService } from '../../services/notificationService';
-import { useAuth } from '../../context/AuthContext';
 import { Bell, Check, CheckCircle2 } from 'lucide-react';
 
 export default function CandidateNotifications() {
   const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
-  const { user } = useAuth();
 
   useEffect(() => {
     fetchNots();
@@ -14,19 +13,38 @@ export default function CandidateNotifications() {
 
   const fetchNots = async () => {
     setLoading(true);
-    const data = await notificationService.getMyNotifications(user.id);
-    setNotifications(data);
-    setLoading(false);
+    try {
+      const res = await notificationService.getNotifications();
+      setNotifications(res.notifications || []);
+      setUnreadCount(res.unreadCount || 0);
+    } catch (e) {
+      console.error('Failed to load notifications:', e);
+      setNotifications([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleMarkAsRead = async (id) => {
-    await notificationService.markAsRead(id);
-    fetchNots();
+    try {
+      await notificationService.markAsRead(id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+    } catch (e) {
+      console.error('Failed to mark notification as read:', e);
+    }
   };
 
   const handleMarkAll = async () => {
-    await notificationService.markAllAsRead(user.id);
-    fetchNots();
+    try {
+      await notificationService.markAllAsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+    } catch (e) {
+      console.error('Failed to mark all notifications as read:', e);
+    }
   };
 
   return (
@@ -36,7 +54,7 @@ export default function CandidateNotifications() {
           <h1 style={{ fontSize: '24px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>Notifications</h1>
           <p style={{ fontSize: '14px', color: 'var(--color-text-muted)', margin: '4px 0 0 0' }}>Stay updated on your applications and interviews.</p>
         </div>
-        {notifications.some(n => !n.isRead) && (
+        {unreadCount > 0 && (
           <button onClick={handleMarkAll} className="btn btn-secondary">
             <Check size={16} /> Mark all as read
           </button>
@@ -45,7 +63,7 @@ export default function CandidateNotifications() {
 
       {loading ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {[1,2,3].map(i => (
+          {[1, 2, 3].map((i) => (
             <div key={i} style={{ height: '80px', backgroundColor: 'var(--color-border)', borderRadius: 'var(--radius-md)', animation: 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite' }} />
           ))}
         </div>
@@ -53,11 +71,11 @@ export default function CandidateNotifications() {
         <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '48px 24px', borderRadius: 'var(--radius-lg)', textAlign: 'center', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--color-border)' }}>
           <Bell size={48} color="var(--color-border-hover)" style={{ marginBottom: '16px' }} />
           <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--color-text)', margin: '0 0 8px 0' }}>You're all caught up!</h3>
-          <p style={{ color: 'var(--color-text-muted)', fontSize: '14px', margin: 0 }}>You don't have any new notifications.</p>
+          <p style={{ color: 'var(--color-text-muted)', fontSize: '14px', margin: 0 }}>You don't have any notifications.</p>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {notifications.map(n => (
+          {notifications.map((n) => (
             <div key={n.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', padding: '20px', backgroundColor: n.isRead ? 'var(--color-card-bg)' : 'var(--color-primary-soft)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
               <div style={{ display: 'flex', gap: '16px' }}>
                 <div style={{ width: '40px', height: '40px', borderRadius: '50%', backgroundColor: n.isRead ? 'var(--color-primary-soft)' : 'var(--color-accent-teal)', color: n.isRead ? 'var(--color-text-secondary)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

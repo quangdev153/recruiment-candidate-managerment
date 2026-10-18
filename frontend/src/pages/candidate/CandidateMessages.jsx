@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { messageService } from '../../services/messageService';
-import { jobService } from '../../services/jobService';
 import { useAuth } from '../../context/AuthContext';
-import { Send, User, ChevronRight, Briefcase, ArrowLeft, MessageSquare } from 'lucide-react';
+import { Send, ChevronRight, Briefcase, ArrowLeft, MessageSquare } from 'lucide-react';
 
 export default function CandidateMessages() {
   const [conversations, setConversations] = useState([]);
@@ -18,66 +17,89 @@ export default function CandidateMessages() {
     fetchConversations();
   }, []);
 
-  const fetchConversations = async () => {
+  const fetchConversations = async (preserveActiveId = null) => {
     try {
-      const data = await messageService.getMyConversations(user.id);
-      
-      const convsWithJobs = await Promise.all(
-        data.map(async (conv) => {
-          try {
-            // Attempt to load associated job context if available
-            const job = conv.jobId ? await jobService.getJobById(conv.jobId) : null;
-            return { ...conv, job };
-          } catch (e) {
-            return { ...conv, job: { title: 'Application', company: `Company ${conv.otherParticipantId}` } };
-          }
-        })
-      );
-      
-      setConversations(convsWithJobs);
-      
-      // Auto-select first if not on mobile
-      if (convsWithJobs.length > 0 && !activeConv && window.innerWidth > 768) {
-        handleSelectConv(convsWithJobs[0]);
+      const data = await messageService.getConversations();
+      const list = Array.isArray(data) ? data : [];
+      setConversations(list);
+
+      const targetId = preserveActiveId || activeConv?.id;
+      if (targetId) {
+        const found = list.find((c) => c.id === targetId);
+        if (found) {
+          // If we had an active conversation, keep its messages intact
+          setActiveConv((prev) => (prev ? { ...found, messages: prev.messages || [] } : found));
+        }
+      } else if (list.length > 0 && !activeConv && window.innerWidth > 768) {
+        handleSelectConv(list[0]);
       }
     } catch (e) {
-      console.error(e);
+      console.error('Error fetching conversations:', e);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleSelectConv = async (conv) => {
-    setActiveConv(conv);
     setIsMobileChatOpen(true);
-    if (conv.unreadCount > 0) {
-      await messageService.markAsRead(conv.id, user.id);
-      fetchConversations();
+    try {
+      const msgs = await messageService.getMessages(conv.id);
+      const convWithMsgs = {
+        ...conv,
+        messages: Array.isArray(msgs) ? msgs : [],
+      };
+      setActiveConv(convWithMsgs);
+
+      if (conv.unreadCount > 0) {
+        await messageService.markConversationRead(conv.id);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
+        );
+      }
+    } catch (err) {
+      console.error('Failed to load conversation messages:', err);
+      setActiveConv({ ...conv, messages: [] });
     }
   };
 
   const handleSend = async (e) => {
     e.preventDefault();
     if (!newMessage.trim() || !activeConv) return;
-    
-    await messageService.sendMessage(activeConv.id, user.id, activeConv.otherParticipantId, newMessage);
+
+    const textToSend = newMessage.trim();
     setNewMessage('');
-    fetchConversations();
-    
-    // Quick local update
-    const updatedMsgs = [...activeConv.messages, {
-      id: 'temp-' + Date.now(),
-      senderId: user.id,
-      text: newMessage,
-      timestamp: new Date().toISOString()
-    }];
-    setActiveConv({...activeConv, messages: updatedMsgs});
+
+    try {
+      const sentMsg = await messageService.sendMessage(activeConv.id, textToSend);
+
+      const updatedMsgs = [...(activeConv.messages || []), sentMsg];
+      const updatedConv = {
+        ...activeConv,
+        messages: updatedMsgs,
+        lastMessage: sentMsg,
+        lastMessageAt: sentMsg.sentAt || new Date().toISOString(),
+      };
+      setActiveConv(updatedConv);
+
+      setConversations((prev) => {
+        const filtered = prev.filter((c) => c.id !== activeConv.id);
+        return [{ ...updatedConv, unreadCount: 0 }, ...filtered];
+      });
+    } catch (err) {
+      console.error('Failed to send message:', err);
+    }
   };
 
-  if (loading) return <div className="dashboard-page" style={{ padding: '24px 32px', color: 'var(--color-text-muted)' }}>Loading messages...</div>;
+  if (loading) {
+    return (
+      <div className="dashboard-page" style={{ padding: '24px 32px', color: 'var(--color-text-muted)' }}>
+        Loading messages...
+      </div>
+    );
+  }
 
   return (
     <div className="dashboard-page" style={{ width: '100%', maxWidth: '100%', display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
-      
       {/* Top Banner Shell */}
       <section style={{ width: '100%', backgroundColor: 'transparent', padding: '24px 32px 16px', display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, flexShrink: 0 }}>
         {/* Breadcrumb */}
@@ -96,7 +118,6 @@ export default function CandidateMessages() {
 
       {/* Main Messaging Layout */}
       <div style={{ width: '100%', padding: '0 32px 32px', minWidth: 0, flex: 1, display: 'flex', overflow: 'hidden' }}>
-        
         {conversations.length === 0 ? (
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--color-card-bg)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
             <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--color-border)', marginBottom: '20px' }}>
@@ -114,34 +135,35 @@ export default function CandidateMessages() {
             </div>
           </div>
         ) : (
-          <div className="messages-grid" style={{ width: '100%', backgroundColor: 'var(--color-card-bg)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
-            
+          <div className="messages-grid" style={{ width: '100%', backgroundColor: 'var(--color-card-bg)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden', display: 'flex' }}>
             {/* LEFT: Conversation List */}
-            <div className={`conversation-list ${isMobileChatOpen ? 'mobile-hidden' : ''}`} style={{ borderRight: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-card-bg)', overflowY: 'auto' }}>
+            <div className={`conversation-list ${isMobileChatOpen ? 'mobile-hidden' : ''}`} style={{ width: '360px', flexShrink: 0, borderRight: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-card-bg)', overflowY: 'auto' }}>
               <div style={{ padding: '20px', borderBottom: '1px solid var(--color-border)' }}>
                 <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--color-text)' }}>Inbox</h2>
               </div>
               
               <div style={{ flex: 1, overflowY: 'auto' }}>
-                {conversations.map(c => {
+                {conversations.map((c) => {
                   const isActive = activeConv?.id === c.id;
                   const isUnread = c.unreadCount > 0;
-                  const jobContext = c.job?.title || 'Application Inquiry';
-                  const companyName = c.job?.company || `Company ${c.otherParticipantId}`;
-                  
+                  const companyName = c.otherUser?.companyName || c.job?.company || (c.otherUser ? `${c.otherUser.firstName} ${c.otherUser.lastName}`.trim() : 'Recruiter');
+                  const jobContext = c.job?.title || 'Application Discussion';
+                  const lastMsgText = c.lastMessage?.content || c.lastMessage?.text || 'No messages yet';
+                  const lastMsgTime = c.lastMessage?.sentAt || c.lastMessage?.timestamp || c.lastMessageAt;
+
                   return (
                     <div 
                       key={c.id} 
                       onClick={() => handleSelectConv(c)}
                       className="row-hover"
                       style={{ 
-                        padding: '20px', 
+                        padding: '18px 20px', 
                         borderBottom: '1px solid var(--color-border)', 
                         cursor: 'pointer', 
                         backgroundColor: isActive ? 'var(--color-primary-soft)' : 'transparent',
                         borderLeft: isActive ? '4px solid var(--color-text)' : '4px solid transparent',
                         display: 'flex',
-                        gap: '16px',
+                        gap: '14px',
                         alignItems: 'flex-start'
                       }}
                     >
@@ -150,23 +172,25 @@ export default function CandidateMessages() {
                         {companyName.charAt(0).toUpperCase()}
                       </div>
 
-                      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                           <span style={{ fontWeight: isUnread ? 700 : 600, color: 'var(--color-text)', fontSize: '14px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {companyName}
                           </span>
-                          <span style={{ fontSize: '12px', color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)', fontWeight: isUnread ? 600 : 400, flexShrink: 0 }}>
-                            {new Date(c.lastMessage.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-                          </span>
+                          {lastMsgTime && (
+                            <span style={{ fontSize: '11px', color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)', fontWeight: isUnread ? 600 : 400, flexShrink: 0 }}>
+                              {new Date(lastMsgTime).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                            </span>
+                          )}
                         </div>
                         
-                        <span style={{ fontSize: '13px', color: 'var(--color-text-secondary)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: '4px' }}>
                           <Briefcase size={12} /> {jobContext}
                         </span>
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
-                          <span style={{ fontSize: '13px', color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)', fontWeight: isUnread ? 500 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, paddingRight: '12px' }}>
-                            {c.lastMessage.text}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
+                          <span style={{ fontSize: '12px', color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)', fontWeight: isUnread ? 500 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, paddingRight: '8px' }}>
+                            {lastMsgText}
                           </span>
                           {isUnread && <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--color-text)' }} />}
                         </div>
@@ -178,86 +202,96 @@ export default function CandidateMessages() {
             </div>
 
             {/* RIGHT: Active Conversation */}
-            <div className={`active-conversation ${!isMobileChatOpen ? 'mobile-hidden' : ''}`} style={{ display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-bg)', overflow: 'hidden' }}>
+            <div className={`active-conversation ${!isMobileChatOpen ? 'mobile-hidden' : ''}`} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-bg)', overflow: 'hidden' }}>
               {activeConv ? (
                 <>
                   {/* Header */}
-                  <div style={{ padding: '20px 24px', backgroundColor: 'var(--color-card-bg)', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                  <div style={{ padding: '18px 24px', backgroundColor: 'var(--color-card-bg)', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <button className="mobile-only-btn btn-ghost" onClick={() => setIsMobileChatOpen(false)} style={{ padding: '8px', marginLeft: '-8px' }}>
                         <ArrowLeft size={20} />
                       </button>
-                      <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', justifyContent: 'center', alignItems: 'center', color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '18px' }}>
-                        {(activeConv.job?.company || `C`).charAt(0).toUpperCase()}
+                      <div style={{ width: '44px', height: '44px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-primary-soft)', display: 'flex', justifyContent: 'center', alignItems: 'center', color: 'var(--color-text-secondary)', fontWeight: 600, fontSize: '17px' }}>
+                        {(activeConv.otherUser?.companyName || activeConv.job?.company || activeConv.otherUser?.firstName || 'C').charAt(0).toUpperCase()}
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--color-text)' }}>
-                          {activeConv.job?.company || `Company ${activeConv.otherParticipantId}`}
+                        <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>
+                          {activeConv.otherUser?.companyName || activeConv.job?.company || (activeConv.otherUser ? `${activeConv.otherUser.firstName} ${activeConv.otherUser.lastName}`.trim() : 'Recruiter')}
                         </h3>
-                        <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Briefcase size={12}/> {activeConv.job?.title || 'Application Inquiry'}
+                        <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-secondary)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <Briefcase size={12}/> {activeConv.job?.title || 'Application Discussion'}
                         </p>
                       </div>
                     </div>
                     
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <button onClick={() => navigate(activeConv.applicationId ? `/candidate/applications/${activeConv.applicationId}` : `/candidate/applications`)} className="btn btn-secondary" style={{ fontSize: '13px', padding: '6px 12px' }}>
-                        View Application
-                      </button>
+                      {activeConv.applicationId && (
+                        <button onClick={() => navigate(`/candidate/applications/${activeConv.applicationId?._id || activeConv.applicationId}`)} className="btn btn-secondary" style={{ fontSize: '12px', padding: '6px 12px' }}>
+                          View Application
+                        </button>
+                      )}
                     </div>
                   </div>
                   
                   {/* Message History */}
-                  <div style={{ flex: 1, padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                    {activeConv.messages.map(m => {
-                      const isMine = m.senderId === user.id;
-                      return (
-                        <div key={m.id} style={{ alignSelf: isMine ? 'flex-end' : 'flex-start', maxWidth: '75%', display: 'flex', flexDirection: 'column' }}>
-                          <div style={{ 
-                            backgroundColor: isMine ? 'var(--color-border)' : 'var(--color-card-bg)', 
-                            color: 'var(--color-text)', 
-                            padding: '14px 18px', 
-                            borderRadius: '16px', 
-                            border: isMine ? '1px solid var(--color-border)' : '1px solid var(--color-border)', 
-                            borderBottomRightRadius: isMine ? '4px' : '16px', 
-                            borderBottomLeftRadius: isMine ? '16px' : '4px',
-                            fontSize: '14px',
-                            lineHeight: 1.5,
-                            boxShadow: isMine ? 'none' : 'var(--shadow-sm)'
-                          }}>
-                            {m.text}
+                  <div style={{ flex: 1, padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                    {(activeConv.messages || []).length === 0 ? (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--color-text-muted)', fontSize: '14px' }}>
+                        No messages yet in this conversation.
+                      </div>
+                    ) : (
+                      activeConv.messages.map((m) => {
+                        const isMine = (m.senderUserId === user?.id) || (m.senderUserId?._id === user?.id) || (m.senderId === user?.id);
+                        const msgContent = m.content || m.text || '';
+                        const msgTime = m.sentAt || m.timestamp || m.createdAt;
+
+                        return (
+                          <div key={m.id || m._id} style={{ alignSelf: isMine ? 'flex-end' : 'flex-start', maxWidth: '75%', display: 'flex', flexDirection: 'column' }}>
+                            <div style={{ 
+                              backgroundColor: isMine ? 'var(--color-border)' : 'var(--color-card-bg)', 
+                              color: 'var(--color-text)', 
+                              padding: '12px 16px', 
+                              borderRadius: '14px', 
+                              border: '1px solid var(--color-border)', 
+                              borderBottomRightRadius: isMine ? '4px' : '14px', 
+                              borderBottomLeftRadius: isMine ? '14px' : '4px',
+                              fontSize: '14px',
+                              lineHeight: 1.5,
+                              boxShadow: isMine ? 'none' : 'var(--shadow-sm)'
+                            }}>
+                              {msgContent}
+                            </div>
+                            {msgTime && (
+                              <span style={{ fontSize: '11px', color: 'var(--color-text-muted)', display: 'block', marginTop: '4px', textAlign: isMine ? 'right' : 'left', padding: '0 4px', fontWeight: 500 }}>
+                                {new Date(msgTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            )}
                           </div>
-                          <span style={{ fontSize: '11px', color: 'var(--color-text-muted)', display: 'block', marginTop: '6px', textAlign: isMine ? 'right' : 'left', padding: '0 4px', fontWeight: 500 }}>
-                            {new Date(m.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                          </span>
-                        </div>
-                      );
-                    })}
+                        );
+                      })
+                    )}
                   </div>
                   
                   {/* Composer */}
-                  <div style={{ padding: '20px 24px', backgroundColor: 'var(--color-card-bg)', borderTop: '1px solid var(--color-border)' }}>
-                    <form onSubmit={handleSend} style={{ display: 'flex', gap: '16px' }}>
+                  <div style={{ padding: '16px 24px', backgroundColor: 'var(--color-card-bg)', borderTop: '1px solid var(--color-border)' }}>
+                    <form onSubmit={handleSend} style={{ display: 'flex', gap: '12px' }}>
                       <input 
                         type="text" 
                         value={newMessage} 
-                        onChange={e => setNewMessage(e.target.value)} 
+                        onChange={(e) => setNewMessage(e.target.value)} 
                         placeholder="Write a message..." 
                         className="input"
-                        style={{ flex: 1, borderRadius: 'var(--radius-md)', padding: '12px 16px', backgroundColor: 'var(--color-bg)', border: '1px solid var(--color-border)', fontSize: '14px' }} 
+                        style={{ flex: 1, borderRadius: 'var(--radius-md)', padding: '10px 16px', backgroundColor: 'var(--color-bg)', border: '1px solid var(--color-border)', fontSize: '14px' }} 
                       />
-                      <button type="submit" className="btn btn-primary" style={{ borderRadius: 'var(--radius-md)', padding: '0 20px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--color-text)', color: '#fff', border: 'none' }}>
+                      <button type="submit" disabled={!newMessage.trim()} className="btn btn-primary" style={{ borderRadius: 'var(--radius-md)', padding: '0 18px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: newMessage.trim() ? 1 : 0.6 }}>
                         <Send size={16} />
                       </button>
                     </form>
                   </div>
                 </>
               ) : (
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', color: 'var(--color-text-muted)', gap: '16px', backgroundColor: 'var(--color-card-bg)' }}>
-                  <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--color-border)' }}>
-                    <MessageSquare size={24} color="var(--color-text-muted)" />
-                  </div>
-                  <p style={{ margin: 0, fontSize: '15px', fontWeight: 500, color: 'var(--color-text-secondary)' }}>Select a conversation to view details</p>
+                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)' }}>
+                  Select a conversation from the left to start chatting
                 </div>
               )}
             </div>
@@ -266,24 +300,13 @@ export default function CandidateMessages() {
       </div>
 
       <style>{`
-        .messages-grid {
-          display: grid;
-          grid-template-columns: 320px 1fr;
-          height: 100%;
-        }
-        .mobile-only-btn {
-          display: none;
-        }
         @media (max-width: 768px) {
-          .messages-grid {
-            grid-template-columns: 1fr;
-          }
-          .mobile-hidden {
-            display: none !important;
-          }
-          .mobile-only-btn {
-            display: flex;
-          }
+          .conversation-list { width: 100% !important; }
+          .mobile-hidden { display: none !important; }
+          .mobile-only-btn { display: flex !important; }
+        }
+        @media (min-width: 769px) {
+          .mobile-only-btn { display: none !important; }
         }
       `}</style>
     </div>

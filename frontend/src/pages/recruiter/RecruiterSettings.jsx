@@ -1,23 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { ChevronRight, User, Building, MapPin, Upload, Mail, CheckCircle } from 'lucide-react';
+import { recruiterService } from '../../services/recruiterService';
+import { ChevronRight, User, Building, MapPin, Upload, Mail, CheckCircle, Phone } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 export default function RecruiterSettings() {
-  const { user, updateProfile } = useAuth();
+  const { user } = useAuth();
   
   const [formData, setFormData] = useState({
-    firstName: user?.profile?.firstName || '',
-    lastName: user?.profile?.lastName || '',
-    position: user?.profile?.position || '',
-    email: user?.email || '',
-    company: user?.profile?.company || '',
-    companyDescription: user?.profile?.companyDescription || '',
-    companyLocation: user?.profile?.companyLocation || '',
-    companyLogo: user?.profile?.companyLogo || ''
+    firstName: '',
+    lastName: '',
+    avatarUrl: '',
+    position: '',
+    department: '',
+    phone: '',
+    email: '',
+    companyName: '',
+    companyDescription: '',
+    companyLocation: '',
+    companyLogoUrl: ''
   });
 
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    fetchProfile();
+  }, []);
+
+  const fetchProfile = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await recruiterService.getProfile();
+      setFormData({
+        firstName: data.firstName || user?.firstName || '',
+        lastName: data.lastName || user?.lastName || '',
+        avatarUrl: data.avatarUrl || user?.avatarUrl || '',
+        position: data.position || '',
+        department: data.department || '',
+        phone: data.phone || '',
+        email: data.email || user?.email || '',
+        companyName: data.companyName || '',
+        companyDescription: data.companyDescription || '',
+        companyLocation: data.companyLocation || '',
+        companyLogoUrl: data.companyLogoUrl || ''
+      });
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('Failed to load profile.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -28,27 +65,48 @@ export default function RecruiterSettings() {
     e.preventDefault();
     setSaving(true);
     setSuccessMsg('');
+    setErrorMsg('');
+
+    // Whitelist only accepted fields - strictly do not send email, userId, role, recruiterId
+    const payload = {
+      firstName: formData.firstName.trim(),
+      lastName: formData.lastName.trim(),
+      avatarUrl: formData.avatarUrl || null,
+      position: formData.position.trim(),
+      department: formData.department.trim(),
+      phone: formData.phone.trim(),
+      companyName: formData.companyName.trim(),
+      companyDescription: formData.companyDescription.trim(),
+      companyLocation: formData.companyLocation.trim(),
+      companyLogoUrl: formData.companyLogoUrl || null
+    };
+
     try {
-      await updateProfile({
-        email: formData.email,
-        profile: {
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          position: formData.position,
-          company: formData.company,
-          companyDescription: formData.companyDescription,
-          companyLocation: formData.companyLocation,
-          companyLogo: formData.companyLogo
-        }
-      });
+      const updated = await recruiterService.updateProfile(payload);
+      setFormData(prev => ({
+        ...prev,
+        firstName: updated.firstName || prev.firstName,
+        lastName: updated.lastName || prev.lastName,
+        avatarUrl: updated.avatarUrl || prev.avatarUrl,
+        position: updated.position || prev.position,
+        department: updated.department || prev.department,
+        phone: updated.phone || prev.phone,
+        companyName: updated.companyName || prev.companyName,
+        companyDescription: updated.companyDescription || prev.companyDescription,
+        companyLocation: updated.companyLocation || prev.companyLocation,
+        companyLogoUrl: updated.companyLogoUrl || prev.companyLogoUrl
+      }));
       setSuccessMsg('Settings successfully updated.');
-      setTimeout(() => setSuccessMsg(''), 3000);
+      setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err) {
       console.error(err);
+      setErrorMsg(err.message || 'Failed to update settings.');
     } finally {
       setSaving(false);
     }
   };
+
+  if (loading) return <div style={{ padding: '24px', color: 'var(--color-text-muted)' }}>Loading recruiter profile...</div>;
 
   return (
     <div className="recruiter-workspace">
@@ -56,7 +114,8 @@ export default function RecruiterSettings() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '32px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            Recruiter Space <ChevronRight size={12} /> Settings
+            <Link to="/recruiter/dashboard" style={{ color: 'inherit', textDecoration: 'none' }}>Recruiter Space</Link>
+            <ChevronRight size={12} /> Settings
           </span>
         </div>
         <div>
@@ -64,6 +123,12 @@ export default function RecruiterSettings() {
           <p style={{ margin: 0, fontSize: '15px', color: 'var(--color-text-muted)' }}>Manage your personal account and company profile.</p>
         </div>
       </div>
+
+      {errorMsg && (
+        <div style={{ padding: '16px 20px', backgroundColor: 'var(--color-error-bg)', color: 'var(--color-error)', borderRadius: 'var(--radius-md)', marginBottom: '24px' }}>
+          {errorMsg}
+        </div>
+      )}
 
       <div className="settings-grid">
         {/* Left Column */}
@@ -87,11 +152,19 @@ export default function RecruiterSettings() {
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Job Title / Position</label>
-                  <input required name="position" value={formData.position} onChange={handleChange} className="input-soft" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
+                  <input required name="position" value={formData.position} onChange={handleChange} className="input-soft" placeholder="e.g. Talent Acquisition Lead" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Email Address</label>
-                  <input required type="email" name="email" value={formData.email} onChange={handleChange} className="input-soft" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Department</label>
+                  <input name="department" value={formData.department} onChange={handleChange} className="input-soft" placeholder="e.g. Human Resources" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Phone Number</label>
+                  <input name="phone" value={formData.phone} onChange={handleChange} className="input-soft" placeholder="e.g. +1 555-0199" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Email Address (Account ID)</label>
+                  <input readOnly disabled value={formData.email} className="input-soft" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)', opacity: 0.7, cursor: 'not-allowed' }} />
                 </div>
               </div>
             </div>
@@ -104,7 +177,7 @@ export default function RecruiterSettings() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Company Name</label>
-                  <input required name="company" value={formData.company} onChange={handleChange} className="input-soft" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
+                  <input required name="companyName" value={formData.companyName} onChange={handleChange} className="input-soft" placeholder="e.g. Acme Corporation" style={{ width: '100%', padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Company Location / HQ</label>
@@ -117,10 +190,7 @@ export default function RecruiterSettings() {
                 <div>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: '8px' }}>Company Logo URL (Optional)</label>
                   <div style={{ display: 'flex', gap: '12px' }}>
-                    <input name="companyLogo" value={formData.companyLogo} onChange={handleChange} className="input-soft" placeholder="https://..." style={{ flex: 1, padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
-                    <button type="button" className="btn btn-secondary" style={{ padding: '0 16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Upload size={16} /> Upload
-                    </button>
+                    <input name="companyLogoUrl" value={formData.companyLogoUrl} onChange={handleChange} className="input-soft" placeholder="https://..." style={{ flex: 1, padding: '10px 14px', borderRadius: 'var(--radius-md)' }} />
                   </div>
                 </div>
               </div>
@@ -149,32 +219,37 @@ export default function RecruiterSettings() {
             <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '16px' }}>Account Summary</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '24px' }}>
               <div style={{ width: '56px', height: '56px', borderRadius: '50%', backgroundColor: 'var(--color-primary-soft)', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', fontWeight: 600 }}>
-                {user?.profile?.firstName?.charAt(0) || 'R'}
+                {formData.firstName?.charAt(0) || 'R'}
               </div>
               <div>
-                <div style={{ fontWeight: 600, color: 'var(--color-text)', fontSize: '16px' }}>{user?.profile?.firstName} {user?.profile?.lastName}</div>
-                <div style={{ color: 'var(--color-text-secondary)', fontSize: '14px' }}>{user?.profile?.position || 'Recruiter'}</div>
+                <div style={{ fontWeight: 600, color: 'var(--color-text)', fontSize: '16px' }}>{formData.firstName} {formData.lastName}</div>
+                <div style={{ color: 'var(--color-text-secondary)', fontSize: '14px' }}>{formData.position || 'Recruiter'}</div>
               </div>
             </div>
 
             <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--color-text)' }}>
-                 <Mail size={16} color="var(--color-text-muted)" /> {user?.email}
+                 <Mail size={16} color="var(--color-text-muted)" /> {formData.email || 'No Email'}
                </div>
-               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--color-text)' }}>
-                 <Building size={16} color="var(--color-text-muted)" /> {user?.profile?.company || 'No Company Added'}
-               </div>
-               {user?.profile?.companyLocation && (
+               {formData.phone && (
                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--color-text)' }}>
-                   <MapPin size={16} color="var(--color-text-muted)" /> {user?.profile?.companyLocation}
+                   <Phone size={16} color="var(--color-text-muted)" /> {formData.phone}
+                 </div>
+               )}
+               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--color-text)' }}>
+                 <Building size={16} color="var(--color-text-muted)" /> {formData.companyName || 'No Company Added'}
+               </div>
+               {formData.companyLocation && (
+                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--color-text)' }}>
+                   <MapPin size={16} color="var(--color-text-muted)" /> {formData.companyLocation}
                  </div>
                )}
             </div>
             
-            {user?.profile?.companyLogo && (
+            {formData.companyLogoUrl && (
                <div style={{ marginTop: '24px', borderTop: '1px dashed var(--color-border)', paddingTop: '16px' }}>
                  <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginBottom: '8px' }}>Company Logo</div>
-                 <img src={user.profile.companyLogo} alt="Logo" style={{ maxWidth: '100px', maxHeight: '50px', objectFit: 'contain' }} />
+                 <img src={formData.companyLogoUrl} alt="Logo" style={{ maxWidth: '100px', maxHeight: '50px', objectFit: 'contain' }} />
                </div>
             )}
           </div>

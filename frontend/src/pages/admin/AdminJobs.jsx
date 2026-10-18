@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { jobService } from '../../services/jobService';
 import { adminService } from '../../services/adminService';
 import { MapPin, Briefcase, XCircle, ChevronRight, Search, AlertCircle, Building } from 'lucide-react';
 import Modal from '../../components/Modal';
@@ -23,8 +22,8 @@ export default function AdminJobs() {
     setLoading(true);
     setError(null);
     try {
-      const data = await jobService.getJobs();
-      setJobs(data);
+      const data = await adminService.getJobs();
+      setJobs(Array.isArray(data) ? data : []);
     } catch (err) {
       setError('Failed to load jobs. Please try again.');
     }
@@ -35,7 +34,7 @@ export default function AdminJobs() {
     if (jobToClose) {
       setError(null);
       try {
-        await adminService.closeJob(jobToClose.id);
+        await adminService.forceCloseJob(jobToClose.id || jobToClose._id);
         await fetchJobs();
         setJobToClose(null);
       } catch (err) {
@@ -125,7 +124,7 @@ export default function AdminJobs() {
                   </td>
                 </tr>
               ) : filteredJobs.map(job => (
-                <tr key={job.id} className="row-hover" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                <tr key={job.id || job._id} className="row-hover" style={{ borderBottom: '1px solid var(--color-border)' }}>
                   <td style={{ padding: '16px 24px' }}>
                     <span style={{ fontWeight: 600, color: 'var(--color-text)', fontSize: '15px' }}>{job.title}</span>
                   </td>

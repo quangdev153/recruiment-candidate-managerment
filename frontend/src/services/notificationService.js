@@ -1,53 +1,79 @@
-import { v4 as uuidv4 } from 'uuid';
+import { apiClient } from './api-client';
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const getNotifications = () => {
-  const data = localStorage.getItem('notifications');
-  return data ? JSON.parse(data) : [];
-};
-
-const saveNotifications = (nots) => {
-  localStorage.setItem('notifications', JSON.stringify(nots));
-};
-
+/**
+ * Shared Notification Service
+ * Aligned with final backend endpoints under /api/notifications/*
+ */
 export const notificationService = {
-  getMyNotifications: async (userId) => {
-    await delay(300);
-    return getNotifications().filter(n => n.userId === userId).sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
-  },
-
-  createNotification: async (userId, type, title, message, related) => {
-    const nots = getNotifications();
-    nots.push({
-      id: uuidv4(),
-      userId,
-      type,
-      title,
-      message,
-      isRead: false,
-      createdAt: new Date().toISOString(),
-      ...related
-    });
-    saveNotifications(nots);
-  },
-
-  markAsRead: async (notificationId) => {
-    await delay(200);
-    const nots = getNotifications();
-    const n = nots.find(n => n.id === notificationId);
-    if (n) {
-      n.isRead = true;
-      saveNotifications(nots);
+  /**
+   * GET /api/notifications
+   * Returns current user's notifications and unreadCount
+   */
+  getNotifications: async () => {
+    try {
+      const res = await apiClient.request('/notifications', {
+        method: 'GET',
+      });
+      const data = res?.data !== undefined ? res.data : res;
+      return {
+        notifications: Array.isArray(data?.notifications) ? data.notifications : Array.isArray(data) ? data : [],
+        unreadCount: typeof data?.unreadCount === 'number' ? data.unreadCount : 0,
+      };
+    } catch (error) {
+      console.error('Error fetching notifications:', error);
+      return { notifications: [], unreadCount: 0 };
     }
   },
 
-  markAllAsRead: async (userId) => {
-    await delay(200);
-    const nots = getNotifications();
-    nots.forEach(n => {
-      if (n.userId === userId) n.isRead = true;
-    });
-    saveNotifications(nots);
-  }
+  /**
+   * PATCH /api/notifications/:notificationId/read
+   * Marks specific notification as read
+   */
+  markAsRead: async (notificationId) => {
+    try {
+      const res = await apiClient.request(`/notifications/${notificationId}/read`, {
+        method: 'PATCH',
+      });
+      return res?.data !== undefined ? res.data : res;
+    } catch (error) {
+      console.error('Error marking notification as read:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * PATCH /api/notifications/read-all
+   * Marks all current user's unread notifications as read
+   */
+  markAllAsRead: async () => {
+    try {
+      const res = await apiClient.request('/notifications/read-all', {
+        method: 'PATCH',
+      });
+      return res?.data !== undefined ? res.data : res;
+    } catch (error) {
+      console.error('Error marking all notifications as read:', error);
+      throw error;
+    }
+  },
+
+  // ==========================================
+  // BACKWARD COMPATIBILITY ALIASES
+  // ==========================================
+  getMyNotifications: async () => {
+    const res = await notificationService.getNotifications();
+    return res.notifications;
+  },
+
+  getNotificationById: async (notificationId) => {
+    try {
+      const res = await apiClient.request(`/notifications/${notificationId}`, {
+        method: 'GET',
+      });
+      return res?.data !== undefined ? res.data : res;
+    } catch (error) {
+      console.error('Error fetching notification:', error);
+      throw error;
+    }
+  },
 };

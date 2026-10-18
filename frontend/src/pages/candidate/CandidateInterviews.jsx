@@ -1,17 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { interviewService } from '../../services/interviewService';
-import { jobService } from '../../services/jobService';
-import { useAuth } from '../../context/AuthContext';
+import { candidateService } from '../../services/candidateService';
 import { Calendar, Clock, MapPin, Video, MonitorPlay, ChevronRight, Briefcase } from 'lucide-react';
-import Modal from '../../components/Modal';
 
 export default function CandidateInterviews() {
   const [interviews, setInterviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('UPCOMING'); // UPCOMING, PAST, ALL
-  const [cancelModal, setCancelModal] = useState({ isOpen: false, id: null });
-  const { user } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -21,51 +16,39 @@ export default function CandidateInterviews() {
   const fetchInterviews = async () => {
     setLoading(true);
     try {
-      const ints = await interviewService.getMyInterviews(user.id);
-      
-      const intsWithJobs = await Promise.all(
-        ints.map(async (i) => {
-          try {
-            const job = await jobService.getJobById(i.jobId);
-            return { ...i, job };
-          } catch (e) {
-            return { ...i, job: { title: 'Unknown Job', company: 'Unknown Company', location: 'Unknown' } };
-          }
-        })
-      );
-      
-      setInterviews(intsWithJobs.sort((a, b) => new Date(a.date) - new Date(b.date)));
+      const data = await candidateService.getInterviews();
+      const list = Array.isArray(data) ? data : [];
+      list.sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
+      setInterviews(list);
     } catch (e) {
-      console.error(e);
-    }
-    setLoading(false);
-  };
-
-  const handleCancel = async (e) => {
-    e.preventDefault();
-    try {
-      await interviewService.cancelInterview(cancelModal.id, 'Candidate requested cancellation');
-      setCancelModal({ isOpen: false, id: null });
-      fetchInterviews();
-    } catch (e) {
-      alert(e.message);
+      console.error('Error fetching candidate interviews:', e);
+      setInterviews([]);
+    } finally {
+      setLoading(false);
     }
   };
 
   const isPast = (dateStr) => new Date(dateStr) < new Date();
 
   const filteredInterviews = useMemo(() => {
+    const list = Array.isArray(interviews) ? interviews : [];
     if (filter === 'UPCOMING') {
-      return interviews.filter(i => !isPast(i.date) && i.status !== 'CANCELLED');
+      return list.filter(i => !isPast(i.scheduledAt) && i.status === 'SCHEDULED');
     }
     if (filter === 'PAST') {
-      return interviews.filter(i => isPast(i.date) || i.status === 'CANCELLED');
+      return list.filter(i => isPast(i.scheduledAt) || i.status !== 'SCHEDULED');
     }
-    return interviews;
+    return list;
   }, [interviews, filter]);
 
-  const upcomingInterviews = filteredInterviews.filter(i => !isPast(i.date) && i.status !== 'CANCELLED');
-  const pastInterviews = filteredInterviews.filter(i => isPast(i.date) || i.status === 'CANCELLED');
+  const upcomingInterviews = filteredInterviews.filter(i => !isPast(i.scheduledAt) && i.status === 'SCHEDULED');
+  const pastInterviews = filteredInterviews.filter(i => isPast(i.scheduledAt) || i.status !== 'SCHEDULED');
+
+  const handleJoin = (meetingLink) => {
+    if (meetingLink) {
+      window.open(meetingLink.startsWith('http') ? meetingLink : `https://${meetingLink}`, '_blank');
+    }
+  };
 
   return (
     <div className="dashboard-page" style={{ width: '100%', maxWidth: '100%' }}>
@@ -85,7 +68,7 @@ export default function CandidateInterviews() {
           My Interviews
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--color-text-muted)', margin: 0 }}>
-          Manage your upcoming and past interview schedules.
+          View scheduled and past interview meetings with hiring teams.
         </p>
       </section>
 
@@ -147,6 +130,10 @@ export default function CandidateInterviews() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   {upcomingInterviews.map((interview, idx) => {
                     const isFirst = idx === 0;
+                    const job = interview.job || {};
+                    const companyName = interview.company || job.company?.name || (typeof job.company === 'string' ? job.company : '') || 'Company';
+                    const recruiterName = interview.recruiter ? `${interview.recruiter.firstName || ''} ${interview.recruiter.lastName || ''}`.trim() : '';
+
                     return (
                       <div key={interview.id} style={{ 
                         padding: '24px', 
@@ -162,14 +149,18 @@ export default function CandidateInterviews() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                             <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-primary-soft)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', fontWeight: 600, flexShrink: 0 }}>
-                              {interview.job.company?.charAt(0) || 'C'}
+                              {companyName.charAt(0).toUpperCase()}
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--color-text)' }}>{interview.job.title}</h3>
+                              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--color-text)' }}>{job.title || 'Scheduled Interview'}</h3>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '13px', color: 'var(--color-text-secondary)', fontWeight: 500 }}>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Briefcase size={14}/> {interview.job.company}</span>
-                                <span>•</span>
-                                <span>{interview.round || 'Initial Interview'}</span>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Briefcase size={14}/> {companyName}</span>
+                                {recruiterName && (
+                                  <>
+                                    <span>•</span>
+                                    <span>Recruiter: {recruiterName}</span>
+                                  </>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -186,7 +177,8 @@ export default function CandidateInterviews() {
                             <span style={{ color: 'var(--color-text-muted)', fontSize: '12px', fontWeight: 500 }}>Date & Time</span>
                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 500 }}>
                               <Calendar size={14} color="var(--color-text-secondary)"/> 
-                              {new Date(interview.date).toLocaleDateString()} at {new Date(interview.date).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                              {new Date(interview.scheduledAt).toLocaleDateString()} at {new Date(interview.scheduledAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                              {interview.durationMinutes && <span style={{ color: 'var(--color-text-muted)' }}>({interview.durationMinutes} mins)</span>}
                             </span>
                           </div>
                           
@@ -199,32 +191,33 @@ export default function CandidateInterviews() {
                           </div>
 
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <span style={{ color: 'var(--color-text-muted)', fontSize: '12px', fontWeight: 500 }}>Details</span>
+                            <span style={{ color: 'var(--color-text-muted)', fontSize: '12px', fontWeight: 500 }}>Details / Location</span>
                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 500 }}>
-                              {interview.location}
+                              {interview.location || (interview.type === 'ONLINE' ? 'Video Meeting Link provided below' : 'Company Office')}
                             </span>
                           </div>
                         </div>
                         
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
                           <div style={{ display: 'flex', gap: '12px' }}>
-                            {interview.type === 'ONLINE' ? (
-                              <button className="btn btn-primary" style={{ backgroundColor: 'var(--color-text)', color: '#fff', fontSize: '13px', padding: '8px 16px' }}>
+                            {interview.type === 'ONLINE' && interview.meetingLink ? (
+                              <button 
+                                onClick={() => handleJoin(interview.meetingLink)}
+                                className="btn btn-primary" 
+                                style={{ backgroundColor: 'var(--color-text)', color: '#fff', fontSize: '13px', padding: '8px 16px' }}
+                              >
                                 Join Interview
                               </button>
-                            ) : (
-                              <button className="btn btn-primary" style={{ backgroundColor: 'var(--color-text)', color: '#fff', fontSize: '13px', padding: '8px 16px' }}>
-                                View Location
+                            ) : interview.type === 'ONLINE' ? (
+                              <span style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>Meeting link will be shared prior to session</span>
+                            ) : null}
+
+                            {interview.applicationId && (
+                              <button onClick={() => navigate(`/candidate/applications/${interview.applicationId}`)} className="btn btn-secondary" style={{ fontSize: '13px', padding: '8px 16px' }}>
+                                View Application
                               </button>
                             )}
-                            <button onClick={() => navigate(`/candidate/applications/${interview.applicationId}`)} className="btn btn-secondary" style={{ fontSize: '13px', padding: '8px 16px' }}>
-                              View Application
-                            </button>
                           </div>
-                          
-                          <button onClick={() => setCancelModal({ isOpen: true, id: interview.id })} className="btn-ghost" style={{ color: 'var(--color-error)', fontSize: '13px', fontWeight: 500, padding: 0, border: 'none', background: 'transparent' }}>
-                            Cancel Interview
-                          </button>
                         </div>
                         
                       </div>
@@ -239,39 +232,48 @@ export default function CandidateInterviews() {
               <div>
                 {(filter === 'ALL') && <h2 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-text)', margin: '0 0 16px 0' }}>Past Interviews</h2>}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {pastInterviews.map(interview => (
-                    <div key={interview.id} style={{ 
-                      padding: '16px 20px', 
-                      backgroundColor: 'transparent', 
-                      borderRadius: 'var(--radius-md)', 
-                      border: '1px solid var(--color-border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '16px',
-                      flexWrap: 'wrap',
-                      opacity: 0.8
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                         <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '16px', fontWeight: 600, color: 'var(--color-text-secondary)', flexShrink: 0 }}>
-                           {interview.job.company?.charAt(0) || 'C'}
-                         </div>
-                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                           <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text)' }}>{interview.job.title}</span>
-                           <span style={{ fontSize: '13px', color: 'var(--color-text-secondary)' }}>{interview.job.company} • {new Date(interview.date).toLocaleDateString()}</span>
-                         </div>
+                  {pastInterviews.map(interview => {
+                    const job = interview.job || {};
+                    const companyName = interview.company || job.company?.name || (typeof job.company === 'string' ? job.company : '') || 'Company';
+
+                    return (
+                      <div key={interview.id} style={{ 
+                        padding: '16px 20px', 
+                        backgroundColor: 'transparent', 
+                        borderRadius: 'var(--radius-md)', 
+                        border: '1px solid var(--color-border)', 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between', 
+                        gap: '16px', 
+                        flexWrap: 'wrap', 
+                        opacity: 0.85 
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                           <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--color-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '16px', fontWeight: 600, color: 'var(--color-text-secondary)', flexShrink: 0 }}>
+                             {companyName.charAt(0).toUpperCase()}
+                           </div>
+                           <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                             <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text)' }}>{job.title || 'Interview'}</span>
+                             <span style={{ fontSize: '13px', color: 'var(--color-text-secondary)' }}>
+                               {companyName} • {new Date(interview.scheduledAt).toLocaleDateString()}
+                             </span>
+                           </div>
+                        </div>
+                        
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                          <span className="badge" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text-muted)', fontSize: '12px' }}>
+                             {interview.status === 'CANCELLED' ? 'Cancelled' : (interview.status === 'COMPLETED' ? 'Completed' : 'Concluded')}
+                          </span>
+                          {interview.applicationId && (
+                            <button onClick={() => navigate(`/candidate/applications/${interview.applicationId}`)} className="btn-ghost" style={{ fontSize: '13px', fontWeight: 500, padding: 0, border: 'none', background: 'transparent' }}>
+                              View Application
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                        <span className="badge" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text-muted)', fontSize: '12px' }}>
-                           {interview.status === 'CANCELLED' ? 'Cancelled' : 'Completed'}
-                        </span>
-                        <button onClick={() => navigate(`/candidate/applications/${interview.applicationId}`)} className="btn-ghost" style={{ fontSize: '13px', fontWeight: 500, padding: 0, border: 'none', background: 'transparent' }}>
-                          View Application
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -279,18 +281,6 @@ export default function CandidateInterviews() {
           </div>
         )}
       </div>
-
-      <Modal isOpen={cancelModal.isOpen} onClose={() => setCancelModal({ isOpen: false, id: null })} title="Cancel Interview">
-        <form onSubmit={handleCancel}>
-          <p style={{ margin: '0 0 24px 0', fontSize: '14px', color: 'var(--color-text)', lineHeight: 1.5 }}>
-            Are you sure you want to cancel this interview? This action cannot be undone and may negatively impact your application.
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-            <button type="button" onClick={() => setCancelModal({ isOpen: false, id: null })} className="btn btn-ghost">Go Back</button>
-            <button type="submit" className="btn btn-primary" style={{ backgroundColor: 'var(--color-error)', color: '#fff' }}>Cancel Interview</button>
-          </div>
-        </form>
-      </Modal>
 
       <style>{`
         @keyframes pulse {

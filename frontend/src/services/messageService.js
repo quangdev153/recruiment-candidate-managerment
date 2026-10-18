@@ -1,79 +1,125 @@
-import { v4 as uuidv4 } from 'uuid';
+import { apiClient } from './api-client';
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const getMessages = () => {
-  const data = localStorage.getItem('messages');
-  if (data) return JSON.parse(data);
-  const seed = [
-    {
-      id: 'm1',
-      conversationId: 'conv1',
-      senderId: '2', // Matches mock Recruiter ID
-      receiverId: '1', // Matches mock Candidate ID
-      text: 'Hi, we received your application. Could you provide a portfolio link?',
-      timestamp: new Date().toISOString(),
-      isRead: false
-    }
-  ];
-  localStorage.setItem('messages', JSON.stringify(seed));
-  return seed;
-};
-
-const saveMessages = (msgs) => {
-  localStorage.setItem('messages', JSON.stringify(msgs));
-};
-
+/**
+ * Shared Messaging Service
+ * Aligned with final backend endpoints under /api/conversations/*
+ */
 export const messageService = {
-  getMyConversations: async (userId) => {
-    await delay(300);
-    const msgs = getMessages();
-    const userMsgs = msgs.filter(m => m.senderId === userId || m.receiverId === userId);
-    
-    // Group by conversation
-    const convos = {};
-    userMsgs.forEach(m => {
-      if (!convos[m.conversationId]) {
-        convos[m.conversationId] = {
-          id: m.conversationId,
-          messages: [],
-          otherParticipantId: m.senderId === userId ? m.receiverId : m.senderId,
-          unreadCount: 0
-        };
+  /**
+   * GET /api/conversations
+   * Returns list of conversations for current user
+   */
+  getConversations: async () => {
+    try {
+      const res = await apiClient.request('/conversations', {
+        method: 'GET',
+      });
+      const data = res?.data !== undefined ? res.data : res;
+      return Array.isArray(data) ? data : [];
+    } catch (error) {
+      console.error('Error fetching conversations:', error);
+      return [];
+    }
+  },
+
+  /**
+   * GET /api/conversations/:id
+   * Returns conversation detail and safe participant context
+   */
+  getConversationById: async (conversationId) => {
+    try {
+      const res = await apiClient.request(`/conversations/${conversationId}`, {
+        method: 'GET',
+      });
+      return res?.data !== undefined ? res.data : res;
+    } catch (error) {
+      console.error('Error fetching conversation detail:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * GET /api/conversations/:conversationId/messages
+   * Returns messages ordered oldest -> newest
+   */
+  getMessages: async (conversationId) => {
+    try {
+      const res = await apiClient.request(`/conversations/${conversationId}/messages`, {
+        method: 'GET',
+      });
+      const data = res?.data !== undefined ? res.data : res;
+      return Array.isArray(data) ? data : [];
+    } catch (error) {
+      console.error('Error fetching messages:', error);
+      return [];
+    }
+  },
+
+  /**
+   * POST /api/conversations/:conversationId/messages
+   * Sends a new message in conversation
+   */
+  sendMessage: async (conversationId, contentOrPayload, ...rest) => {
+    try {
+      // Accommodate both sendMessage(convId, content) and legacy sendMessage(convId, senderId, recipientId, content)
+      let text = '';
+      if (typeof contentOrPayload === 'string') {
+        text = contentOrPayload;
+      } else if (contentOrPayload && typeof contentOrPayload.content === 'string') {
+        text = contentOrPayload.content;
+      } else if (contentOrPayload && typeof contentOrPayload.text === 'string') {
+        text = contentOrPayload.text;
+      } else if (rest.length > 0) {
+        // Legacy: (convId, senderId, recipientId, messageText)
+        const lastArg = rest[rest.length - 1];
+        if (typeof lastArg === 'string') {
+          text = lastArg;
+        }
       }
-      convos[m.conversationId].messages.push(m);
-      if (m.receiverId === userId && !m.isRead) convos[m.conversationId].unreadCount++;
-    });
 
-    return Object.values(convos).map(c => {
-      c.messages.sort((a,b) => new Date(a.timestamp) - new Date(b.timestamp));
-      c.lastMessage = c.messages[c.messages.length - 1];
-      return c;
-    });
+      const res = await apiClient.request(`/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ content: text }),
+      });
+      return res?.data !== undefined ? res.data : res;
+    } catch (error) {
+      console.error('Error sending message:', error);
+      throw error;
+    }
   },
 
-  sendMessage: async (conversationId, senderId, receiverId, text) => {
-    await delay(200);
-    const msgs = getMessages();
-    const newMsg = {
-      id: uuidv4(),
-      conversationId,
-      senderId,
-      receiverId,
-      text,
-      timestamp: new Date().toISOString(),
-      isRead: false
-    };
-    msgs.push(newMsg);
-    saveMessages(msgs);
-    return newMsg;
+  /**
+   * PATCH /api/conversations/:conversationId/read
+   * Marks unread messages in conversation as read
+   */
+  markConversationRead: async (conversationId) => {
+    try {
+      const res = await apiClient.request(`/conversations/${conversationId}/read`, {
+        method: 'PATCH',
+      });
+      return res?.data !== undefined ? res.data : res;
+    } catch (error) {
+      console.error('Error marking conversation read:', error);
+      throw error;
+    }
   },
-  
-  markAsRead: async (conversationId, userId) => {
-    const msgs = getMessages();
-    msgs.forEach(m => {
-      if (m.conversationId === conversationId && m.receiverId === userId) m.isRead = true;
-    });
-    saveMessages(msgs);
-  }
+
+  // ==========================================
+  // BACKWARD COMPATIBILITY ALIASES
+  // ==========================================
+  getMyConversations: async () => {
+    return messageService.getConversations();
+  },
+
+  getConversationMessages: async (conversationId) => {
+    return messageService.getMessages(conversationId);
+  },
+
+  markAsRead: async (conversationId) => {
+    return messageService.markConversationRead(conversationId);
+  },
+
+  markConversationAsRead: async (conversationId) => {
+    return messageService.markConversationRead(conversationId);
+  },
 };

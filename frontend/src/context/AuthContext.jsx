@@ -8,27 +8,39 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const currentUser = authService.getCurrentUser();
-    if (currentUser) {
-      setUser(currentUser);
-    }
-    setLoading(false);
+    const initAuth = async () => {
+      const cachedUser = authService.getCurrentUser();
+      const token = localStorage.getItem('token');
+
+      if (cachedUser && token) {
+        setUser(cachedUser);
+        try {
+          const freshUser = await authService.getMe();
+          if (freshUser) {
+            setUser(freshUser);
+          }
+        } catch (error) {
+          console.warn('[AuthContext] Session invalid or expired:', error.message);
+          setUser(null);
+        }
+      } else {
+        setUser(null);
+      }
+
+      setLoading(false);
+    };
+
+    initAuth();
   }, []);
 
   const login = async (email, password) => {
     const data = await authService.login(email, password);
-    
-    // Check inactive status via localStorage mockUsers
-    const usersStr = localStorage.getItem('mockUsers');
-    if (usersStr) {
-      const users = JSON.parse(usersStr);
-      const matched = users.find(u => u.email === data.user.email);
-      if (matched && matched.status === 'INACTIVE') {
-        authService.logout();
-        throw new Error('Your account has been deactivated. Please contact support.');
-      }
-    }
+    setUser(data.user);
+    return data.user;
+  };
 
+  const register = async (formData) => {
+    const data = await authService.registerCandidate(formData);
     setUser(data.user);
     return data.user;
   };
@@ -47,7 +59,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, updateProfile }}>
+    <AuthContext.Provider value={{ user, login, register, logout, loading, updateProfile }}>
       {!loading && children}
     </AuthContext.Provider>
   );
