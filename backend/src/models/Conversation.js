@@ -34,5 +34,9 @@ const conversationSchema = new mongoose.Schema(
 );
 
 conversationSchema.index({ candidateId: 1, recruiterId: 1 });
+conversationSchema.index(
+  { applicationId: 1 },
+  { unique: true, partialFilterExpression: { applicationId: { $type: 'objectId' } } }
+);
 
 module.exports = mongoose.model('Conversation', conversationSchema);

@@ -8,6 +8,7 @@ const Application = require('../models/Application');
 const ApplicationStatusHistory = require('../models/ApplicationStatusHistory');
 const Interview = require('../models/Interview');
 const RecruiterProfile = require('../models/RecruiterProfile');
+const Notification = require('../models/Notification');
 const { AppError } = require('../utils/error-handler');
 
 /**
@@ -491,6 +492,93 @@ class CandidateService {
       application,
       statusHistory,
       company,
+    };
+  }
+
+  /**
+   * PATCH /api/candidate/applications/:applicationId/offer-response
+   * Candidate accepts or declines a job offer
+   */
+  async respondToOffer(candidateId, applicationId, decision) {
+    if (!decision || (decision !== 'ACCEPT' && decision !== 'DECLINE')) {
+      throw new AppError('Invalid decision. Must be ACCEPT or DECLINE', 400);
+    }
+
+    if (!applicationId || !mongoose.Types.ObjectId.isValid(applicationId)) {
+      throw new AppError('Invalid application ID', 400);
+    }
+
+    const application = await Application.findById(applicationId);
+    if (!application) {
+      throw new AppError('Application not found', 404);
+    }
+
+    // Authorization: Must belong to authenticated candidate
+    if (application.candidateId.toString() !== candidateId.toString()) {
+      throw new AppError('Not authorized to respond to offer for this application', 403);
+    }
+
+    // Application state validation: Must be in OFFER status
+    if (application.status !== 'OFFER') {
+      throw new AppError('Invalid offer response state: Application is not in OFFER status', 400);
+    }
+
+    const job = await Job.findById(application.jobId);
+    if (!job) {
+      throw new AppError('Job not found', 404);
+    }
+
+    const candidateUser = await User.findById(candidateId).select('firstName lastName');
+    const candidateName = candidateUser ? `${candidateUser.firstName} ${candidateUser.lastName}`.trim() : 'Candidate';
+
+    let toStatus;
+    let note;
+    let notifType;
+    let notifTitle;
+    let notifMessage;
+
+    if (decision === 'ACCEPT') {
+      toStatus = 'HIRED';
+      note = 'Candidate accepted the job offer';
+      notifType = 'OFFER_ACCEPTED';
+      notifTitle = 'Job Offer Accepted';
+      notifMessage = `${candidateName} has accepted your job offer for "${job.title}".`;
+    } else {
+      toStatus = 'REJECTED';
+      note = 'Candidate declined the job offer';
+      notifType = 'OFFER_DECLINED';
+      notifTitle = 'Job Offer Declined';
+      notifMessage = `${candidateName} has declined your job offer for "${job.title}".`;
+    }
+
+    // 1. Update Application status
+    application.status = toStatus;
+    await application.save();
+
+    // 2. Create ApplicationStatusHistory
+    const statusHistory = await ApplicationStatusHistory.create({
+      applicationId: application._id,
+      fromStatus: 'OFFER',
+      toStatus,
+      changedByUserId: candidateId,
+      note,
+      changedAt: new Date(),
+    });
+
+    // 3. Create Recruiter Notification
+    await Notification.create({
+      userId: job.recruiterId,
+      type: notifType,
+      title: notifTitle,
+      message: notifMessage,
+      referenceType: 'APPLICATION',
+      referenceId: application._id,
+      isRead: false,
+    });
+
+    return {
+      application,
+      statusHistory,
     };
   }
 

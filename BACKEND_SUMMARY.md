@@ -240,7 +240,7 @@ npm install
 ```
 NODE_ENV=development
 PORT=3000
-MONGODB_URI=mongodb://localhost:27017/recruitment
+MONGODB_URI=mongodb://127.0.0.1:27017/cms_platform
 JWT_SECRET=your_secret_key
 JWT_EXPIRE=7d
 FRONTEND_URL=http://localhost:5173

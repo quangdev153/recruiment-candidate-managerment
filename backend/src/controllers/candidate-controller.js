@@ -155,6 +155,24 @@ class CandidateController {
     }
   }
 
+  async respondToOffer(req, res, next) {
+    try {
+      const { decision } = req.body;
+      const data = await candidateService.respondToOffer(
+        req.user.id,
+        req.params.applicationId,
+        decision
+      );
+      res.status(200).json({
+        success: true,
+        data,
+        message: `Offer ${decision === 'ACCEPT' ? 'accepted' : 'declined'} successfully`,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // ==========================================
   // INTERVIEWS (READ-ONLY)
   // ==========================================

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { messageService } from '../../services/messageService';
 import { useAuth } from '../../context/AuthContext';
 import { Send, ChevronRight, Briefcase, ArrowLeft, MessageSquare } from 'lucide-react';
@@ -12,25 +12,41 @@ export default function CandidateMessages() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryConversationId = searchParams.get('conversationId');
 
   useEffect(() => {
     fetchConversations();
-  }, []);
+  }, [queryConversationId]);
 
   const fetchConversations = async (preserveActiveId = null) => {
     try {
       const data = await messageService.getConversations();
-      const list = Array.isArray(data) ? data : [];
+      let list = Array.isArray(data) ? data : [];
+
+      const targetId = queryConversationId || preserveActiveId || activeConv?.id;
+      let targetConv = null;
+
+      if (targetId) {
+        targetConv = list.find((c) => c.id === targetId || c._id === targetId);
+        if (!targetConv && queryConversationId) {
+          try {
+            const fetched = await messageService.getConversationById(targetId);
+            if (fetched) {
+              targetConv = fetched;
+              list = [fetched, ...list];
+            }
+          } catch (fetchErr) {
+            console.error('Could not fetch target conversation:', fetchErr);
+          }
+        }
+      }
+
       setConversations(list);
 
-      const targetId = preserveActiveId || activeConv?.id;
-      if (targetId) {
-        const found = list.find((c) => c.id === targetId);
-        if (found) {
-          // If we had an active conversation, keep its messages intact
-          setActiveConv((prev) => (prev ? { ...found, messages: prev.messages || [] } : found));
-        }
-      } else if (list.length > 0 && !activeConv && window.innerWidth > 768) {
+      if (targetConv) {
+        handleSelectConv(targetConv);
+      } else if (!queryConversationId && list.length > 0 && !activeConv && window.innerWidth > 768) {
         handleSelectConv(list[0]);
       }
     } catch (e) {
@@ -43,22 +59,24 @@ export default function CandidateMessages() {
   const handleSelectConv = async (conv) => {
     setIsMobileChatOpen(true);
     try {
-      const msgs = await messageService.getMessages(conv.id);
+      const convId = conv.id || conv._id;
+      const msgs = await messageService.getMessages(convId);
       const convWithMsgs = {
         ...conv,
+        id: convId,
         messages: Array.isArray(msgs) ? msgs : [],
       };
       setActiveConv(convWithMsgs);
 
       if (conv.unreadCount > 0) {
-        await messageService.markConversationRead(conv.id);
+        await messageService.markConversationRead(convId);
         setConversations((prev) =>
-          prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
+          prev.map((c) => ((c.id === convId || c._id === convId) ? { ...c, unreadCount: 0 } : c))
         );
       }
     } catch (err) {
       console.error('Failed to load conversation messages:', err);
-      setActiveConv({ ...conv, messages: [] });
+      setActiveConv({ ...conv, id: conv.id || conv._id, messages: [] });
     }
   };
 

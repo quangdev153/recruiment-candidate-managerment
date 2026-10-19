@@ -32,6 +32,7 @@ router.delete('/saved-jobs/:jobId', candidateController.unsaveJob);
 // 6. Applications
 router.get('/applications', candidateController.getApplications);
 router.get('/applications/:applicationId', candidateController.getApplicationDetails);
+router.patch('/applications/:applicationId/offer-response', candidateController.respondToOffer);
 
 // 7. Interviews (Read-Only)
 router.get('/interviews', candidateController.getInterviews);

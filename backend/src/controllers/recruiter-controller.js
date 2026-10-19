@@ -186,6 +186,19 @@ class RecruiterController {
     }
   }
 
+  async scheduleInterview(req, res, next) {
+    try {
+      const interview = await recruiterService.scheduleInterview(req.user.id, req.body);
+      res.status(201).json({
+        success: true,
+        data: interview,
+        message: 'Interview scheduled successfully',
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async updateInterviewStatus(req, res, next) {
     try {
       const result = await recruiterService.updateInterviewStatus(
@@ -230,6 +243,7 @@ recruiterController.getPipeline = recruiterController.getPipeline.bind(recruiter
 recruiterController.getCandidates = recruiterController.getCandidates.bind(recruiterController);
 recruiterController.getCandidateProfile = recruiterController.getCandidateProfile.bind(recruiterController);
 recruiterController.getInterviews = recruiterController.getInterviews.bind(recruiterController);
+recruiterController.scheduleInterview = recruiterController.scheduleInterview.bind(recruiterController);
 recruiterController.updateInterviewStatus = recruiterController.updateInterviewStatus.bind(recruiterController);
 recruiterController.getDashboard = recruiterController.getDashboard.bind(recruiterController);
 

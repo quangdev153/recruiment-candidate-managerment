@@ -104,6 +104,23 @@ export const messageService = {
     }
   },
 
+  /**
+   * POST /api/conversations/application/:applicationId
+   * Gets or creates conversation for a specific application
+   */
+  getOrCreateConversationByApplication: async (applicationId) => {
+    try {
+      const res = await apiClient.request(`/conversations/application/${applicationId}`, {
+        method: 'POST',
+      });
+      const data = res?.data !== undefined ? res.data : res;
+      return data?.conversation || data;
+    } catch (error) {
+      console.error('Error getting or creating conversation for application:', error);
+      throw error;
+    }
+  },
+
   // ==========================================
   // BACKWARD COMPATIBILITY ALIASES
   // ==========================================

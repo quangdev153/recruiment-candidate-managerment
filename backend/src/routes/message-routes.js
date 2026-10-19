@@ -1,10 +1,17 @@
 const express = require('express');
 const messageController = require('../controllers/message-controller');
-const { authenticateToken } = require('../middlewares/auth-middleware');
+const { authenticateToken, authorize } = require('../middlewares/auth-middleware');
 
 const router = express.Router();
 
 router.use(authenticateToken);
+
+// Conversation by application endpoint (MUST precede /:conversationId)
+router.post(
+  '/application/:applicationId',
+  authorize('CANDIDATE', 'RECRUITER'),
+  messageController.getOrCreateConversationByApplication
+);
 
 // Conversation endpoints
 router.get('/', messageController.getConversations);

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Message = require('../models/Message');
 const Conversation = require('../models/Conversation');
 const User = require('../models/User');
@@ -335,6 +336,167 @@ class MessageService {
       message: 'Conversation marked as read',
       modifiedCount: result.modifiedCount,
     };
+  }
+
+  /**
+   * Helper to format a single conversation document into normalized DTO
+   */
+  async formatSingleConversation(conversationId, userId) {
+    const conv = await Conversation.findById(conversationId)
+      .populate('candidateId', 'firstName lastName avatarUrl email role')
+      .populate('recruiterId', 'firstName lastName avatarUrl email role')
+      .populate('applicationId', 'status appliedAt')
+      .populate('jobId', 'title department location');
+
+    if (!conv) return null;
+
+    const recruiterUserId = conv.recruiterId?._id?.toString() || conv.recruiterId?.toString();
+    const recruiterProfile = recruiterUserId
+      ? await RecruiterProfile.findOne({ userId: recruiterUserId })
+      : null;
+    const companyName = recruiterProfile?.companyName || recruiterProfile?.company?.name || 'Company';
+
+    const userIdStr = userId.toString();
+    const isCandidate = (conv.candidateId?._id || conv.candidateId)?.toString() === userIdStr;
+    const otherUserDoc = isCandidate ? conv.recruiterId : conv.candidateId;
+
+    const otherUser = otherUserDoc
+      ? {
+          id: otherUserDoc._id,
+          firstName: otherUserDoc.firstName,
+          lastName: otherUserDoc.lastName,
+          avatarUrl: otherUserDoc.avatarUrl || null,
+          role: otherUserDoc.role,
+          companyName: otherUserDoc.role === 'RECRUITER' ? companyName : undefined,
+        }
+      : {
+          id: 'unknown',
+          firstName: 'User',
+          lastName: '',
+          avatarUrl: null,
+          role: 'USER',
+        };
+
+    const lastMsg = await Message.findOne({ conversationId: conv._id })
+      .sort({ sentAt: -1, createdAt: -1 });
+
+    const unreadCount = await Message.countDocuments({
+      conversationId: conv._id,
+      senderUserId: { $ne: userId },
+      readAt: null,
+    });
+
+    const jobDto = conv.jobId
+      ? {
+          id: conv.jobId._id,
+          title: conv.jobId.title,
+          department: conv.jobId.department,
+          location: conv.jobId.location,
+          company: companyName,
+        }
+      : null;
+
+    const appDto = conv.applicationId
+      ? {
+          id: conv.applicationId._id,
+          status: conv.applicationId.status,
+          appliedAt: conv.applicationId.appliedAt,
+        }
+      : null;
+
+    return {
+      id: conv._id,
+      candidateId: conv.candidateId?._id || conv.candidateId,
+      recruiterId: conv.recruiterId?._id || conv.recruiterId,
+      applicationId: conv.applicationId?._id || conv.applicationId || null,
+      jobId: conv.jobId?._id || conv.jobId || null,
+      otherUser,
+      job: jobDto,
+      application: appDto,
+      lastMessage: lastMsg
+        ? {
+            id: lastMsg._id,
+            conversationId: lastMsg.conversationId,
+            senderUserId: lastMsg.senderUserId,
+            content: lastMsg.content,
+            sentAt: lastMsg.sentAt,
+            readAt: lastMsg.readAt,
+            senderId: lastMsg.senderUserId,
+            text: lastMsg.content,
+            timestamp: lastMsg.sentAt,
+          }
+        : null,
+      lastMessageAt: conv.lastMessageAt || conv.updatedAt || conv.createdAt,
+      unreadCount,
+      otherParticipantId: otherUser.id,
+      messages: [],
+    };
+  }
+
+  /**
+   * POST /api/conversations/application/:applicationId
+   * Gets or creates a Conversation strictly bound to the Application context.
+   */
+  async getOrCreateConversationByApplication(applicationId, user) {
+    if (!applicationId || !mongoose.Types.ObjectId.isValid(applicationId)) {
+      throw new AppError('Invalid application ID', 400);
+    }
+
+    if (user.role !== 'CANDIDATE' && user.role !== 'RECRUITER') {
+      throw new AppError('Forbidden: Admin cannot participate in candidate/recruiter conversations', 403);
+    }
+
+    const application = await Application.findById(applicationId);
+    if (!application) {
+      throw new AppError('Application not found', 404);
+    }
+
+    const job = await Job.findById(application.jobId);
+    if (!job) {
+      throw new AppError('Job not found', 404);
+    }
+
+    const userIdStr = user.id.toString();
+    const candidateIdStr = (application.candidateId?._id || application.candidateId).toString();
+    const recruiterIdStr = (job.recruiterId?._id || job.recruiterId).toString();
+
+    if (user.role === 'CANDIDATE') {
+      if (candidateIdStr !== userIdStr) {
+        throw new AppError('Forbidden: You can only access conversations for your own applications', 403);
+      }
+    } else if (user.role === 'RECRUITER') {
+      if (recruiterIdStr !== userIdStr) {
+        throw new AppError('Forbidden: You can only access conversations for your own jobs', 403);
+      }
+    }
+
+    let conversation = await Conversation.findOne({
+      applicationId: application._id,
+    });
+
+    if (!conversation) {
+      try {
+        conversation = await Conversation.create({
+          candidateId: application.candidateId,
+          recruiterId: job.recruiterId,
+          applicationId: application._id,
+          jobId: job._id,
+          lastMessageAt: null,
+        });
+      } catch (err) {
+        if (err.code === 11000) {
+          // Concurrent creation duplicate key recovery
+          conversation = await Conversation.findOne({
+            applicationId: application._id,
+          });
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    const formattedConv = await this.formatSingleConversation(conversation._id, user.id);
+    return { conversation: formattedConv };
   }
 }
 

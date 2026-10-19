@@ -372,6 +372,23 @@ export const candidateService = {
   },
 
   /**
+   * PATCH /api/candidate/applications/:applicationId/offer-response
+   * decision: 'ACCEPT' | 'DECLINE'
+   */
+  respondToOffer: async (applicationId, decision) => {
+    try {
+      const res = await apiClient.request(`/candidate/applications/${applicationId}/offer-response`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      });
+      return res.data;
+    } catch (error) {
+      console.error('Error responding to offer:', error);
+      throw error;
+    }
+  },
+
+  /**
    * GET /api/candidate/interviews
    */
   getInterviews: async () => {

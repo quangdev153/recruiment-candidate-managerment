@@ -440,11 +440,22 @@ class RecruiterService {
     const candidateProfile = await CandidateProfile.findOne({ userId: application.candidateId._id });
     const primaryCv = await CV.findOne({ candidateId: application.candidateId._id, isPrimary: true });
 
+    // Retrieve active or latest interview if any
+    const activeInterview = await Interview.findOne({ applicationId: application._id, status: 'SCHEDULED' })
+      .populate('candidateId', 'firstName lastName email avatarUrl')
+      .populate('jobId', 'title department location')
+      .sort({ scheduledAt: -1 });
+    const latestInterview = activeInterview || await Interview.findOne({ applicationId: application._id })
+      .populate('candidateId', 'firstName lastName email avatarUrl')
+      .populate('jobId', 'title department location')
+      .sort({ createdAt: -1 });
+
     return {
       application,
       history,
       candidateProfile: candidateProfile || null,
       primaryCv: primaryCv || null,
+      interview: latestInterview || null,
     };
   }
 
@@ -484,9 +495,9 @@ class RecruiterService {
     const validTransitions = {
       SUBMITTED: ['UNDER_REVIEW', 'SHORTLISTED', 'REJECTED'],
       UNDER_REVIEW: ['SHORTLISTED', 'REJECTED'],
-      SHORTLISTED: ['INTERVIEW', 'REJECTED'],
+      SHORTLISTED: ['REJECTED'],
       INTERVIEW: ['OFFER', 'REJECTED'],
-      OFFER: ['HIRED', 'REJECTED'],
+      OFFER: [],
       HIRED: [],
       REJECTED: [],
       WITHDRAWN: [],
@@ -736,6 +747,129 @@ class RecruiterService {
     ]);
 
     return { interviews, total, page, limit };
+  }
+
+  async scheduleInterview(recruiterId, interviewData) {
+    const {
+      applicationId,
+      scheduledAt,
+      durationMinutes,
+      type,
+      meetingLink,
+      location,
+      notes,
+    } = interviewData;
+
+    // 1. Find Application
+    if (!applicationId) {
+      throw new AppError('Application ID is required', 400);
+    }
+    const application = await Application.findById(applicationId);
+    if (!application) {
+      throw new AppError('Application not found', 404);
+    }
+
+    // 2. Verify Job ownership
+    const job = await Job.findById(application.jobId);
+    if (!job || job.recruiterId.toString() !== recruiterId.toString()) {
+      throw new AppError('Not authorized to schedule interview for this application', 403);
+    }
+
+    // 3. Verify current Application status is SHORTLISTED
+    if (application.status !== 'SHORTLISTED') {
+      throw new AppError('Interview can only be scheduled for applications with SHORTLISTED status', 400);
+    }
+
+    // 4. Validate scheduledAt > current time
+    if (!scheduledAt) {
+      throw new AppError('scheduledAt is required', 400);
+    }
+    const scheduledDate = new Date(scheduledAt);
+    if (isNaN(scheduledDate.getTime())) {
+      throw new AppError('Invalid scheduledAt date format', 400);
+    }
+    if (scheduledDate <= new Date()) {
+      throw new AppError('scheduledAt must be in the future', 400);
+    }
+
+    // Validate durationMinutes > 0
+    const duration = Number(durationMinutes !== undefined ? durationMinutes : 60);
+    if (isNaN(duration) || duration <= 0) {
+      throw new AppError('durationMinutes must be a positive number', 400);
+    }
+
+    // Validate type in ONLINE | ONSITE | PHONE
+    const allowedTypes = ['ONLINE', 'ONSITE', 'PHONE'];
+    if (!type || !allowedTypes.includes(type)) {
+      throw new AppError(`type must be one of: ${allowedTypes.join(', ')}`, 400);
+    }
+
+    // Type-specific requirements
+    if (type === 'ONLINE') {
+      if (!meetingLink || !String(meetingLink).trim()) {
+        throw new AppError('meetingLink is required for ONLINE interviews', 400);
+      }
+    }
+    if (type === 'ONSITE') {
+      if (!location || !String(location).trim()) {
+        throw new AppError('location is required for ONSITE interviews', 400);
+      }
+    }
+
+    // 6. Prevent duplicate active Interview for the same Application
+    const existingActive = await Interview.findOne({
+      applicationId: application._id,
+      status: 'SCHEDULED',
+    });
+    if (existingActive) {
+      throw new AppError('An active interview is already scheduled for this application', 400);
+    }
+
+    // 7. Create Interview
+    const interview = await Interview.create({
+      applicationId: application._id,
+      candidateId: application.candidateId,
+      recruiterId,
+      jobId: application.jobId,
+      scheduledAt: scheduledDate,
+      durationMinutes: duration,
+      type,
+      meetingLink: type === 'ONLINE' ? String(meetingLink).trim() : (meetingLink ? String(meetingLink).trim() : null),
+      location: type === 'ONSITE' ? String(location).trim() : (location ? String(location).trim() : null),
+      status: 'SCHEDULED',
+      notes: notes ? String(notes).trim() : '',
+    });
+
+    // 8. Update Application.status = 'INTERVIEW'
+    application.status = 'INTERVIEW';
+    await application.save();
+
+    // 9. Create ApplicationStatusHistory
+    await ApplicationStatusHistory.create({
+      applicationId: application._id,
+      fromStatus: 'SHORTLISTED',
+      toStatus: 'INTERVIEW',
+      changedByUserId: recruiterId,
+      note: notes ? `Interview scheduled: ${String(notes).trim()}` : 'Interview scheduled',
+      changedAt: new Date(),
+    });
+
+    // 10. Create Candidate Notification
+    await Notification.create({
+      userId: application.candidateId,
+      type: 'INTERVIEW_SCHEDULED',
+      title: 'Interview Scheduled',
+      message: `An interview has been scheduled for your application to ${job.title}`,
+      referenceType: 'INTERVIEW',
+      referenceId: interview._id,
+      isRead: false,
+    });
+
+    const populatedInterview = await Interview.findById(interview._id)
+      .populate('candidateId', 'firstName lastName email avatarUrl')
+      .populate('jobId', 'title department location');
+
+    return populatedInterview;
   }
 
   async updateInterviewStatus(interviewId, recruiterId, updateData) {

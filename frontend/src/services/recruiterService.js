@@ -3,9 +3,9 @@ import { apiClient } from './api-client';
 const VALID_TRANSITIONS = {
   SUBMITTED: ['UNDER_REVIEW', 'SHORTLISTED', 'REJECTED'],
   UNDER_REVIEW: ['SHORTLISTED', 'REJECTED'],
-  SHORTLISTED: ['INTERVIEW', 'REJECTED'],
+  SHORTLISTED: ['REJECTED'],
   INTERVIEW: ['OFFER', 'REJECTED'],
-  OFFER: ['HIRED', 'REJECTED'],
+  OFFER: [],
   HIRED: [],
   REJECTED: [],
   WITHDRAWN: []
@@ -379,7 +379,8 @@ export const recruiterService = {
         ...app,
         history: Array.isArray(data.history) ? data.history : [],
         candidateProfile: data.candidateProfile || null,
-        primaryCv: data.primaryCv || null
+        primaryCv: data.primaryCv || null,
+        interview: data.interview ? normalizeInterview(data.interview) : null
       };
     } catch (error) {
       console.error('Error fetching application detail:', error);
@@ -539,6 +540,19 @@ export const recruiterService = {
       return normalized;
     } catch (error) {
       console.error('Error fetching recruiter interviews:', error);
+      throw error;
+    }
+  },
+
+  scheduleInterview: async (payload) => {
+    try {
+      const res = await apiClient.request('/recruiter/interviews', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return normalizeInterview(res.data);
+    } catch (error) {
+      console.error('Error scheduling interview:', error);
       throw error;
     }
   },

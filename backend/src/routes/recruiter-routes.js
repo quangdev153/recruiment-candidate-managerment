@@ -35,6 +35,7 @@ router.get('/candidates/:candidateId', recruiterController.getCandidateProfile);
 
 // 7. Interviews
 router.get('/interviews', recruiterController.getInterviews);
+router.post('/interviews', recruiterController.scheduleInterview);
 router.patch('/interviews/:interviewId/status', recruiterController.updateInterviewStatus);
 
 module.exports = router;

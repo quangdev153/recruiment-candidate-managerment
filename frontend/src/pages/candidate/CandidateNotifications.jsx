@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { notificationService } from '../../services/notificationService';
 import { Bell, Check, CheckCircle2 } from 'lucide-react';
 
 export default function CandidateNotifications() {
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -75,25 +77,63 @@ export default function CandidateNotifications() {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {notifications.map((n) => (
-            <div key={n.id} className="row-hover" style={{ display: 'flex', justifyContent: 'space-between', padding: '20px', backgroundColor: n.isRead ? 'var(--color-card-bg)' : 'var(--color-primary-soft)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
-              <div style={{ display: 'flex', gap: '16px' }}>
-                <div style={{ width: '40px', height: '40px', borderRadius: '50%', backgroundColor: n.isRead ? 'var(--color-primary-soft)' : 'var(--color-accent-teal)', color: n.isRead ? 'var(--color-text-secondary)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Bell size={20} />
+          {notifications.map((n) => {
+            const hasLink = Boolean(n.referenceType);
+            const handleClick = () => {
+              if (!n.isRead) {
+                handleMarkAsRead(n.id);
+              }
+              if (n.referenceType === 'INTERVIEW') {
+                navigate('/candidate/interviews');
+              } else if (n.referenceType === 'APPLICATION') {
+                navigate(n.referenceId ? `/candidate/applications/${n.referenceId}` : '/candidate/applications');
+              } else if (n.referenceType === 'CONVERSATION') {
+                navigate('/candidate/messages');
+              }
+            };
+
+            return (
+              <div 
+                key={n.id} 
+                className="row-hover" 
+                onClick={handleClick}
+                style={{ 
+                  cursor: hasLink ? 'pointer' : 'default',
+                  display: 'flex', 
+                  justifyContent: 'space-between', 
+                  padding: '20px', 
+                  backgroundColor: n.isRead ? 'var(--color-card-bg)' : 'var(--color-primary-soft)', 
+                  borderRadius: 'var(--radius-lg)', 
+                  border: '1px solid var(--color-border)', 
+                  boxShadow: 'var(--shadow-sm)' 
+                }}
+              >
+                <div style={{ display: 'flex', gap: '16px' }}>
+                  <div style={{ width: '40px', height: '40px', borderRadius: '50%', backgroundColor: n.isRead ? 'var(--color-primary-soft)' : 'var(--color-accent-teal)', color: n.isRead ? 'var(--color-text-secondary)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <Bell size={20} />
+                  </div>
+                  <div>
+                    <h4 style={{ margin: '0 0 6px 0', color: 'var(--color-text)', fontSize: '15px', fontWeight: n.isRead ? 500 : 600 }}>{n.title}</h4>
+                    <p style={{ margin: '0 0 8px 0', color: 'var(--color-text-secondary)', fontSize: '14px', lineHeight: 1.5 }}>{n.message}</p>
+                    <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>{new Date(n.createdAt).toLocaleString()}</span>
+                  </div>
                 </div>
-                <div>
-                  <h4 style={{ margin: '0 0 6px 0', color: 'var(--color-text)', fontSize: '15px', fontWeight: n.isRead ? 500 : 600 }}>{n.title}</h4>
-                  <p style={{ margin: '0 0 8px 0', color: 'var(--color-text-secondary)', fontSize: '14px', lineHeight: 1.5 }}>{n.message}</p>
-                  <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>{new Date(n.createdAt).toLocaleString()}</span>
-                </div>
+                {!n.isRead && (
+                  <button 
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleMarkAsRead(n.id);
+                    }} 
+                    className="btn btn-ghost btn-icon" 
+                    style={{ color: 'var(--color-accent-teal)', alignSelf: 'flex-start' }} 
+                    title="Mark as read"
+                  >
+                    <CheckCircle2 size={20} />
+                  </button>
+                )}
               </div>
-              {!n.isRead && (
-                <button onClick={() => handleMarkAsRead(n.id)} className="btn btn-ghost btn-icon" style={{ color: 'var(--color-accent-teal)', alignSelf: 'flex-start' }} title="Mark as read">
-                  <CheckCircle2 size={20} />
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

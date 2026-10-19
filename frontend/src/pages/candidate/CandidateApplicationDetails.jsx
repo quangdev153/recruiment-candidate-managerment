@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { candidateService } from '../../services/candidateService';
-import { Calendar, FileText, Clock, ChevronRight, Building, MapPin, MessageSquare, Briefcase } from 'lucide-react';
+import { messageService } from '../../services/messageService';
+import { Calendar, FileText, Clock, ChevronRight, Building, MapPin, MessageSquare, Briefcase, CheckCircle, X, AlertCircle } from 'lucide-react';
 
 export default function CandidateApplicationDetails() {
   const { id } = useParams();
@@ -9,6 +10,45 @@ export default function CandidateApplicationDetails() {
   
   const [app, setApp] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [openingChat, setOpeningChat] = useState(false);
+  const [confirmModal, setConfirmModal] = useState({ open: false, decision: null });
+  const [respondingOffer, setRespondingOffer] = useState(false);
+  const [offerError, setOfferError] = useState(null);
+
+  const handleOfferResponse = async (decision) => {
+    if (respondingOffer || !app?.id) return;
+    setRespondingOffer(true);
+    setOfferError(null);
+    try {
+      await candidateService.respondToOffer(app.id, decision);
+      setConfirmModal({ open: false, decision: null });
+      await fetchApplicationDetails();
+    } catch (err) {
+      console.error('Failed to respond to offer:', err);
+      setOfferError(err.message || 'Failed to submit response. Please try again.');
+    } finally {
+      setRespondingOffer(false);
+    }
+  };
+
+  const handleOpenMessages = async () => {
+    if (openingChat || !app?.id) return;
+    setOpeningChat(true);
+    try {
+      const conv = await messageService.getOrCreateConversationByApplication(app.id);
+      const convId = conv?.id || conv?._id;
+      if (convId) {
+        navigate(`/candidate/messages?conversationId=${convId}`);
+      } else {
+        navigate('/candidate/messages');
+      }
+    } catch (err) {
+      console.error('Failed to open messages for application:', err);
+      navigate('/candidate/messages');
+    } finally {
+      setOpeningChat(false);
+    }
+  };
 
   useEffect(() => {
     fetchApplicationDetails();
@@ -210,13 +250,70 @@ export default function CandidateApplicationDetails() {
                     View Interviews
                   </button>
                 </div>
+              ) : app.status === 'OFFER' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ padding: '14px', backgroundColor: 'var(--color-indigo-bg, #eef2ff)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-indigo, #6366f1)' }}>
+                    <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text)', fontWeight: 600 }}>Job Offer Received</p>
+                    <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
+                      Congratulations! The recruiter has sent you a job offer.
+                    </p>
+                  </div>
+                  {offerError && (
+                    <div style={{ padding: '10px 12px', backgroundColor: 'var(--color-error-bg)', color: 'var(--color-error)', borderRadius: 'var(--radius-sm)', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <AlertCircle size={14} /> {offerError}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button
+                      onClick={() => setConfirmModal({ open: true, decision: 'ACCEPT' })}
+                      disabled={respondingOffer}
+                      className="btn btn-primary"
+                      style={{
+                        flex: 1,
+                        justifyContent: 'center',
+                        backgroundColor: 'var(--color-success, #10b981)',
+                        borderColor: 'var(--color-success, #10b981)',
+                        color: '#fff',
+                        fontWeight: 600,
+                        fontSize: '13px',
+                        padding: '10px 12px',
+                      }}
+                    >
+                      Accept Offer
+                    </button>
+                    <button
+                      onClick={() => setConfirmModal({ open: true, decision: 'DECLINE' })}
+                      disabled={respondingOffer}
+                      className="btn btn-secondary"
+                      style={{
+                        flex: 1,
+                        justifyContent: 'center',
+                        backgroundColor: 'var(--color-error-bg, #fef2f2)',
+                        borderColor: 'var(--color-error, #ef4444)',
+                        color: 'var(--color-error, #ef4444)',
+                        fontWeight: 600,
+                        fontSize: '13px',
+                        padding: '10px 12px',
+                      }}
+                    >
+                      Decline Offer
+                    </button>
+                  </div>
+                </div>
+              ) : app.status === 'HIRED' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ padding: '14px', backgroundColor: 'var(--color-success-bg, #ecfdf5)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-success, #10b981)' }}>
+                    <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-success, #059669)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CheckCircle size={16} /> Offer Accepted
+                    </p>
+                    <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
+                      Congratulations! You have accepted the job offer for this position.
+                    </p>
+                  </div>
+                </div>
               ) : app.status === 'REJECTED' ? (
                 <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                  The employer has decided not to move forward with this application. Thank you for your interest.
-                </p>
-              ) : app.status === 'HIRED' || app.status === 'OFFER' ? (
-                <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                  Congratulations! You have received an update for this position.
+                  The application has been closed. Thank you for your interest.
                 </p>
               ) : (
                 <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', margin: 0, lineHeight: 1.5 }}>
@@ -228,8 +325,13 @@ export default function CandidateApplicationDetails() {
             {/* Contact / Messages */}
             <div style={{ backgroundColor: 'var(--color-card-bg)', padding: '24px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '12px', boxShadow: 'var(--shadow-sm)' }}>
               <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>Communication</h3>
-              <button onClick={() => navigate('/candidate/messages')} className="btn btn-secondary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                <MessageSquare size={16} /> Open Messages
+              <button 
+                onClick={handleOpenMessages} 
+                disabled={openingChat}
+                className="btn btn-secondary" 
+                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              >
+                <MessageSquare size={16} /> {openingChat ? 'Opening...' : 'Open Messages'}
               </button>
             </div>
 
@@ -253,6 +355,81 @@ export default function CandidateApplicationDetails() {
 
         </div>
       </div>
+
+      {/* Confirmation Modal */}
+      {confirmModal.open && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '20px',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--color-card-bg)',
+              borderRadius: 'var(--radius-lg)',
+              border: '1px solid var(--color-border)',
+              boxShadow: 'var(--shadow-lg)',
+              width: '100%',
+              maxWidth: '440px',
+              padding: '24px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '20px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: 'var(--color-text)' }}>
+                {confirmModal.decision === 'ACCEPT' ? 'Accept Job Offer' : 'Decline Job Offer'}
+              </h3>
+              <button
+                onClick={() => setConfirmModal({ open: false, decision: null })}
+                className="btn btn-ghost btn-icon"
+                style={{ padding: '6px' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: '14px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
+              {confirmModal.decision === 'ACCEPT'
+                ? 'Are you sure you want to accept this job offer?'
+                : 'Are you sure you want to decline this job offer?'}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <button
+                onClick={() => setConfirmModal({ open: false, decision: null })}
+                disabled={respondingOffer}
+                className="btn btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleOfferResponse(confirmModal.decision)}
+                disabled={respondingOffer}
+                className="btn btn-primary"
+                style={{
+                  backgroundColor:
+                    confirmModal.decision === 'ACCEPT' ? 'var(--color-success, #10b981)' : 'var(--color-error, #ef4444)',
+                  borderColor:
+                    confirmModal.decision === 'ACCEPT' ? 'var(--color-success, #10b981)' : 'var(--color-error, #ef4444)',
+                  color: '#fff',
+                }}
+              >
+                {respondingOffer ? 'Processing...' : confirmModal.decision === 'ACCEPT' ? 'Confirm Accept' : 'Confirm Decline'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <style>{`
         .app-detail-main-grid {

@@ -58,6 +58,18 @@ class MessageController {
       next(error);
     }
   }
+
+  async getOrCreateConversationByApplication(req, res, next) {
+    try {
+      const data = await messageService.getOrCreateConversationByApplication(
+        req.params.applicationId,
+        req.user
+      );
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new MessageController();
